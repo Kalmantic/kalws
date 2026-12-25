@@ -9,9 +9,9 @@
 use std::cmp::Ordering;
 use std::collections::BinaryHeap;
 
-use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
+use super::peak_heap::{parse_layer, push_topk, score_tensor, HeapItem};
 use crate::error::Result;
 use crate::eval::{default_generic_prompts, encode, load_tokenizer};
 use crate::model::weights::ActivationCapture;
@@ -27,37 +27,6 @@ pub struct CriticalWeight {
     pub col: usize,
     pub value: f32,
     pub score: f32,
-}
-
-/// Heap entry. Min-heap by score so the smallest of the top-K sits on top.
-#[derive(Clone)]
-pub(in crate::scan) struct HeapItem {
-    pub(in crate::scan) score: f32,
-    pub(in crate::scan) tensor: String,
-    pub(in crate::scan) row: usize,
-    pub(in crate::scan) col: usize,
-    pub(in crate::scan) value: f32,
-}
-
-impl PartialEq for HeapItem {
-    fn eq(&self, other: &Self) -> bool {
-        self.score == other.score
-    }
-}
-impl Eq for HeapItem {}
-impl PartialOrd for HeapItem {
-    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
-        Some(self.cmp(other))
-    }
-}
-impl Ord for HeapItem {
-    fn cmp(&self, other: &Self) -> Ordering {
-        // Reverse so BinaryHeap pops the lowest score.
-        other
-            .score
-            .partial_cmp(&self.score)
-            .unwrap_or(Ordering::Equal)
-    }
 }
 
 /// Run the data-free PeakWeights pass and return the top-K weights.
@@ -77,6 +46,35 @@ pub fn find_peak_weights(
         let _ = model.forward_capture(&ids, &mut capture)?;
     }
 
+    let ranked = rank_from_capture(model, &capture, top_k)?;
+    Ok((ranked, capture))
+}
+
+/// Capture max |activation| for each prompt, then rank PeakWeights.
+pub fn capture_prompts(
+    model: &mut dyn CausalLm,
+    model_dir: &std::path::Path,
+    prompts: &[String],
+    max_tokens: usize,
+) -> Result<ActivationCapture> {
+    let tokenizer = load_tokenizer(model_dir)?;
+    let mut capture = ActivationCapture::default();
+    for prompt in prompts {
+        if prompt.trim().is_empty() {
+            continue;
+        }
+        let ids = encode(&tokenizer, prompt, max_tokens)?;
+        let _ = model.forward_capture(&ids, &mut capture)?;
+    }
+    Ok(capture)
+}
+
+/// Rank weights from an existing activation capture.
+pub fn rank_from_capture(
+    model: &dyn CausalLm,
+    capture: &ActivationCapture,
+    top_k: usize,
+) -> Result<Vec<CriticalWeight>> {
     let mut heap: BinaryHeap<HeapItem> = BinaryHeap::new();
     // Keep a few extra candidates per tensor, same idea as the Python top-64.
     let per_tensor = top_k.max(64);
@@ -98,7 +96,7 @@ pub fn find_peak_weights(
 
     let mut items: Vec<HeapItem> = heap.into_vec();
     items.sort_by(|a, b| b.score.partial_cmp(&a.score).unwrap_or(Ordering::Equal));
-    let ranked = items
+    Ok(items
         .into_iter()
         .enumerate()
         .map(|(i, h)| CriticalWeight {
@@ -110,83 +108,24 @@ pub fn find_peak_weights(
             value: h.value,
             score: h.score,
         })
-        .collect();
-    Ok((ranked, capture))
+        .collect())
 }
 
-fn score_tensor(
-    weights: &[f32],
-    rows: usize,
-    cols: usize,
-    max_a: &[f32],
-    name: &str,
-    keep: usize,
-) -> Vec<HeapItem> {
-    // Score rows in parallel. Each row keeps its own small top list.
-    let mut per_row: Vec<Vec<HeapItem>> = (0..rows)
-        .into_par_iter()
-        .map(|r| {
-            let mut best: Vec<HeapItem> = Vec::new();
-            for c in 0..cols {
-                let value = weights[r * cols + c];
-                let score = value.abs() * max_a[c];
-                let item = HeapItem {
-                    score,
-                    tensor: name.to_string(),
-                    row: r,
-                    col: c,
-                    value,
-                };
-                insert_local(&mut best, item, keep);
-            }
-            best
-        })
-        .collect();
-    let mut merged = Vec::new();
-    for mut row in per_row.drain(..) {
-        merged.append(&mut row);
-    }
-    merged.sort_by(|a, b| b.score.partial_cmp(&a.score).unwrap_or(Ordering::Equal));
-    merged.truncate(keep);
-    merged
-}
-
-fn insert_local(best: &mut Vec<HeapItem>, item: HeapItem, keep: usize) {
-    if best.len() < keep {
-        best.push(item);
-        return;
-    }
-    if let Some((idx, min)) = best
-        .iter()
-        .enumerate()
-        .min_by(|a, b| a.1.score.partial_cmp(&b.1.score).unwrap_or(Ordering::Equal))
-    {
-        if item.score > min.score {
-            best[idx] = item;
-        }
-    }
-}
-
-pub(in crate::scan) fn push_topk(heap: &mut BinaryHeap<HeapItem>, item: HeapItem, top_k: usize) {
-    if heap.len() < top_k {
-        heap.push(item);
-    } else if let Some(smallest) = heap.peek() {
-        if item.score > smallest.score {
-            heap.pop();
-            heap.push(item);
-        }
-    }
-}
-
-pub(in crate::scan) fn parse_layer(tensor: &str) -> Option<usize> {
-    let parts: Vec<&str> = tensor.split('.').collect();
-    parts.windows(2).find_map(|w| {
-        if w[0] == "layers" {
-            w[1].parse().ok()
-        } else {
-            None
-        }
-    })
+/// Score one weight from a capture: |weight| * max |activation| of its input feature.
+pub fn score_weight(
+    model: &dyn CausalLm,
+    capture: &ActivationCapture,
+    tensor: &str,
+    row: usize,
+    col: usize,
+) -> Result<f32> {
+    let value = model.get_weight(tensor, row, col)?;
+    let max_a = capture
+        .max_abs
+        .get(tensor)
+        .and_then(|v| v.get(col).copied())
+        .unwrap_or(0.0);
+    Ok(peak_score(value, max_a))
 }
 
 /// Pure formula used by tests: |w| * |max_act|.

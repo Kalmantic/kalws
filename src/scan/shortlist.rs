@@ -3,7 +3,8 @@
 use std::cmp::Ordering;
 use std::collections::BinaryHeap;
 
-use super::peakweights::{parse_layer, push_topk, CriticalWeight, HeapItem};
+use super::peak_heap::{parse_layer, push_topk, HeapItem};
+use super::peakweights::CriticalWeight;
 use crate::error::Result;
 use crate::model::CausalLm;
 

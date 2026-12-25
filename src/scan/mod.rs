@@ -5,8 +5,10 @@ mod agent_tools;
 pub mod knockout;
 mod knockout_ops;
 pub mod map;
+mod peak_heap;
 pub mod peakweights;
 mod shortlist;
+pub mod skill;
 
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -16,7 +18,7 @@ use crate::eval::{load_tokenizer, read_lines};
 use crate::hash::sha256_model_dir;
 use crate::hub::resolve_model;
 use crate::model::qwen2::Qwen2Model;
-use crate::model::{select_device, CausalLm};
+use crate::model::select_device;
 
 /// Arguments for the scan subcommand.
 pub struct ScanArgs {
@@ -25,15 +27,17 @@ pub struct ScanArgs {
     pub output: Option<PathBuf>,
     pub eval_text: Option<PathBuf>,
     pub probe: Option<PathBuf>,
+    pub skill: Option<String>,
     pub knockout: bool,
     pub agent: bool,
     pub dry_run: bool,
-    pub agent_model: String,
+    pub editor_model: String,
+    pub editor_provider: String,
     pub max_tokens: usize,
     pub metal: bool,
 }
 
-/// Run scan end to end and write a `.kws-map.json`.
+/// Run scan end to end and write a hashed `.kws-map.json`.
 pub fn run_scan(args: ScanArgs) -> Result<PathBuf> {
     let started = Instant::now();
     let dir = resolve_model(&args.model)?;
@@ -45,22 +49,46 @@ pub fn run_scan(args: ScanArgs) -> Result<PathBuf> {
     eprintln!("PeakWeights scoring (top-{})", args.top_k);
     let (peak, _capture) = peakweights::find_peak_weights(&mut model, &dir, args.top_k, &[])?;
     for w in peak.iter().take(10) {
-        println!(
+        crate::out::line(format!(
             "#{:<3} score={:.4}  {}[{}, {}]  value={:.6}",
             w.rank, w.score, w.tensor, w.row, w.col, w.value
-        );
+        ));
     }
 
     let mut map = map::KwsMap::new(args.model.clone(), model_hash, args.top_k, peak.clone());
 
+    if let Some(skill) = &args.skill {
+        eprintln!("skill scan: {skill}");
+        let (skill_weights, skill_peak) = skill::rank_skill_weights(
+            &mut model,
+            &dir,
+            skill,
+            args.probe.as_deref(),
+            args.top_k,
+        )?;
+        crate::out::line("skill PeakWeights (raw skill score):");
+        for w in skill_peak.iter().take(5) {
+            crate::out::line(format!(
+                "  #{:<3} score={:.4}  {}[{}, {}]",
+                w.rank, w.score, w.tensor, w.row, w.col
+            ));
+        }
+        crate::out::line("skill specificity (skill score / general score):");
+        for w in skill_weights.iter().take(5) {
+            crate::out::line(format!(
+                "  #{:<3} spec={:.4}  {}[{}, {}]  skill={:.4} general={:.4}",
+                w.rank, w.specificity, w.tensor, w.row, w.col, w.skill_score, w.general_score
+            ));
+        }
+        map.skill = Some(skill.clone());
+        map.skill_peak = skill_peak;
+        map.skill_weights = skill_weights;
+    }
+
     if args.knockout {
         eprintln!("knockout comparison: PeakWeights vs magnitude vs random");
         let eval_text = load_eval_text(args.eval_text.as_deref())?;
-        let probes = if let Some(path) = &args.probe {
-            Some(read_lines(path)?)
-        } else {
-            None
-        };
+        let probes = load_scan_probes(args.probe.as_deref(), args.skill.as_deref())?;
         let tokenizer = load_tokenizer(&dir)?;
         let magnitude = peakweights::magnitude_shortlist(&model, args.top_k)?;
         let random = peakweights::random_shortlist(&model, args.top_k, 7)?;
@@ -76,22 +104,21 @@ pub fn run_scan(args: ScanArgs) -> Result<PathBuf> {
                 random: &random,
             },
         )?;
-        println!(
+        crate::out::line(format!(
             "baseline ppl={:.4} on {} tokens",
             baseline.ppl, baseline.tokens
-        );
+        ));
         for r in &reports {
             let max_delta = r
                 .results
                 .iter()
                 .map(|x| x.delta_ppl)
                 .fold(f64::NEG_INFINITY, f64::max);
-            println!(
+            crate::out::line(format!(
                 "{:<12} mean_delta_ppl={:.4}  median={:.4}  max={:.4}  confirmed={}  group_delta={:.4}",
                 r.name, r.mean_delta_ppl, r.median_delta_ppl, max_delta, r.confirmed, r.group_delta_ppl
-            );
+            ));
         }
-        // Neuron check: zero the row that holds the top PeakWeight, then restore.
         if let Some(top) = peak.first() {
             let delta = knockout::knockout_neuron(
                 &mut model,
@@ -102,10 +129,10 @@ pub fn run_scan(args: ScanArgs) -> Result<PathBuf> {
                 top.row,
                 &baseline,
             )?;
-            println!(
+            crate::out::line(format!(
                 "neuron knockout {} row {} delta_ppl={:.4}",
                 top.tensor, top.row, delta
-            );
+            ));
         }
         map.knockout = Some(map::KnockoutBlock {
             baseline_ppl: baseline.ppl,
@@ -116,21 +143,21 @@ pub fn run_scan(args: ScanArgs) -> Result<PathBuf> {
 
     if args.agent {
         let eval_text = load_eval_text(args.eval_text.as_deref())?;
-        let probes = if let Some(path) = &args.probe {
-            read_lines(path)?
-        } else {
-            read_lines(Path::new("probes/code.txt")).unwrap_or_default()
-        };
+        let probes = load_scan_probes(args.probe.as_deref(), args.skill.as_deref())?
+            .unwrap_or_else(|| read_lines(Path::new("probes/code.txt")).unwrap_or_default());
         let agent_out = agent::run_agent(
             &mut model,
-            &dir,
-            &peak,
-            &eval_text,
-            &probes,
-            &args.agent_model,
-            args.dry_run,
+            agent::AgentRun {
+                model_dir: &dir,
+                peak: &peak,
+                eval_text: &eval_text,
+                probes: &probes,
+                editor_model: &args.editor_model,
+                editor_provider: &args.editor_provider,
+                dry_run: args.dry_run,
+            },
         )?;
-        println!("{}", serde_json::to_string_pretty(&agent_out)?);
+        crate::out::line(serde_json::to_string_pretty(&agent_out)?);
     }
 
     let out = args.output.unwrap_or_else(|| {
@@ -138,26 +165,35 @@ pub fn run_scan(args: ScanArgs) -> Result<PathBuf> {
     });
     map.write(&out)?;
     eprintln!(
-        "wrote {} in {:.1}s",
+        "wrote {} sha256={} in {:.1}s",
         out.display(),
+        map.map_sha256,
         started.elapsed().as_secs_f64()
     );
     Ok(out)
+}
+
+fn load_scan_probes(probe: Option<&Path>, skill: Option<&str>) -> Result<Option<Vec<String>>> {
+    if let Some(path) = probe {
+        return Ok(Some(read_lines(path)?));
+    }
+    if let Some(skill) = skill {
+        let path = skill::skill_probe_path(skill, None);
+        if path.exists() {
+            return Ok(Some(read_lines(&path)?));
+        }
+    }
+    Ok(None)
 }
 
 fn load_eval_text(path: Option<&Path>) -> Result<String> {
     if let Some(path) = path {
         return Ok(std::fs::read_to_string(path)?);
     }
-    let bundled = Path::new("eval/wikitext_sample.txt");
-    if bundled.exists() {
-        return Ok(std::fs::read_to_string(bundled)?);
+    for candidate in ["eval/pride_dev.txt", "eval/wikitext_sample.txt"] {
+        if Path::new(candidate).exists() {
+            return Ok(std::fs::read_to_string(candidate)?);
+        }
     }
-    Ok("The tower is 324 metres tall and stands in Paris. Visitors climb to the first and second levels.".into())
-}
-
-// Keep CausalLm in scope for the trait methods used above.
-#[allow(dead_code)]
-fn _uses_trait(m: &dyn CausalLm) -> usize {
-    m.vocab_size()
+    Ok("The tower is 324 metres tall and stands in Paris.".into())
 }

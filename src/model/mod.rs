@@ -43,6 +43,9 @@ pub trait CausalLm {
     /// Copy of a scored tensor as row-major f32.
     fn tensor_f32(&self, tensor: &str) -> Result<Vec<f32>>;
 
+    /// Replace a whole scored tensor from row-major f32 values.
+    fn set_tensor_f32(&mut self, tensor: &str, data: &[f32]) -> Result<()>;
+
     fn device(&self) -> &Device;
     fn vocab_size(&self) -> usize;
 }

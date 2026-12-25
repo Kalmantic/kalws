@@ -1,10 +1,12 @@
-//! Teacher-forced loss and perplexity on a short text.
+//! Teacher-forced loss and perplexity.
 
-use candle_core::DType;
 use tokenizers::Tokenizer;
 
 use crate::error::{KalwsError, Result};
+use crate::eval_gen::score_ids_chunked;
 use crate::model::CausalLm;
+
+pub use crate::eval_gen::{generate_greedy, score_ids_chunked as score_ids, token_nlls, token_preds};
 
 /// Mean next-token NLL and perplexity.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -52,39 +54,39 @@ pub fn default_generic_prompts() -> Vec<String> {
 
 /// Compute mean NLL / PPL for one token sequence.
 pub fn score_tokens(model: &mut dyn CausalLm, ids: &[u32]) -> Result<EvalScore> {
-    let logits = model.forward_logits(ids)?;
-    let logits = logits.to_dtype(DType::F32)?;
-    let (seq, vocab) = logits.dims2()?;
-    let data = logits.flatten_all()?.to_vec1::<f32>()?;
-    let mut nll_sum = 0.0f64;
-    let mut count = 0usize;
-    // Position t predicts token t+1.
-    for t in 0..seq - 1 {
-        let row = &data[t * vocab..(t + 1) * vocab];
-        let target = ids[t + 1] as usize;
-        if target >= vocab {
-            return Err(KalwsError::msg("token id is outside the vocab"));
-        }
-        nll_sum += neg_log_softmax(row, target);
-        count += 1;
+    let nlls = crate::eval_gen::token_nlls(model, ids)?;
+    if nlls.is_empty() {
+        return Err(KalwsError::msg("eval text is too short after tokenization"));
     }
-    let nll = nll_sum / count as f64;
+    let nll = nlls.iter().sum::<f64>() / nlls.len() as f64;
     Ok(EvalScore {
-        tokens: count,
+        tokens: nlls.len(),
         nll,
         ppl: nll.exp(),
     })
 }
 
 /// Score a text file or inline string.
+/// Long texts are scored in windows of 256 tokens, up to `max_tokens`.
 pub fn score_text(
     model: &mut dyn CausalLm,
     tokenizer: &Tokenizer,
     text: &str,
     max_tokens: usize,
 ) -> Result<EvalScore> {
+    let (score, _) = score_text_nlls(model, tokenizer, text, max_tokens)?;
+    Ok(score)
+}
+
+/// Same as `score_text`, and also return each next-token NLL.
+pub fn score_text_nlls(
+    model: &mut dyn CausalLm,
+    tokenizer: &Tokenizer,
+    text: &str,
+    max_tokens: usize,
+) -> Result<(EvalScore, Vec<f64>)> {
     let ids = encode(tokenizer, text, max_tokens)?;
-    score_tokens(model, &ids)
+    score_ids_chunked(model, &ids, 256)
 }
 
 /// Mean NLL over several probe lines. Empty lines are skipped.
@@ -113,16 +115,6 @@ pub fn score_probes(
         nll,
         ppl: nll.exp(),
     })
-}
-
-fn neg_log_softmax(row: &[f32], target: usize) -> f64 {
-    let max = row.iter().copied().fold(f32::NEG_INFINITY, f32::max);
-    let mut sum = 0.0f64;
-    for &v in row {
-        sum += ((v - max) as f64).exp();
-    }
-    let log_z = (max as f64) + sum.ln();
-    log_z - row[target] as f64
 }
 
 /// Read a probe file: one prompt per line.

@@ -1,10 +1,11 @@
-//! Apply or revert a sparse patch by editing checkpoint bytes in place.
+//! Apply or revert a patch by editing checkpoint bytes in place.
 //!
 //! The file header and Hugging Face metadata stay unchanged. That is what
 //! makes revert restore the original checkpoint bit-exactly.
 
 use std::path::Path;
 
+use super::manifest::LoadedPatch;
 use super::patch::KwsPatch;
 use super::scalar::write_scalar;
 use crate::error::{KalwsError, Result};
@@ -15,17 +16,27 @@ enum Direction {
     Revert,
 }
 
-/// Apply a sparse patch to a model folder and write a new safetensors file.
+/// Apply a legacy single-file sparse patch.
 pub fn apply_patch(model_dir: &Path, patch: &KwsPatch, out_file: &Path) -> Result<()> {
+    apply_loaded(model_dir, &LoadedPatch::from_legacy(patch), out_file)
+}
+
+/// Revert a legacy single-file sparse patch.
+pub fn revert_patch(model_dir: &Path, patch: &KwsPatch, out_file: &Path) -> Result<()> {
+    revert_loaded(model_dir, &LoadedPatch::from_legacy(patch), out_file)
+}
+
+/// Apply a patch directory or a loaded patch.
+pub fn apply_loaded(model_dir: &Path, patch: &LoadedPatch, out_file: &Path) -> Result<()> {
     edit_file(model_dir, patch, out_file, Direction::Apply)
 }
 
-/// Revert a sparse patch. Restores original values and checks the base hash.
-pub fn revert_patch(model_dir: &Path, patch: &KwsPatch, out_file: &Path) -> Result<()> {
+/// Revert a patch directory or a loaded patch.
+pub fn revert_loaded(model_dir: &Path, patch: &LoadedPatch, out_file: &Path) -> Result<()> {
     edit_file(model_dir, patch, out_file, Direction::Revert)
 }
 
-fn edit_file(model_dir: &Path, patch: &KwsPatch, out_file: &Path, dir: Direction) -> Result<()> {
+fn edit_file(model_dir: &Path, patch: &LoadedPatch, out_file: &Path, dir: Direction) -> Result<()> {
     let path = model_dir.join("model.safetensors");
     // Copy the checkpoint bytes so the header, metadata, and tensor layout stay intact.
     let mut bytes = std::fs::read(&path)?;
@@ -57,7 +68,6 @@ fn edit_file(model_dir: &Path, patch: &KwsPatch, out_file: &Path, dir: Direction
     Ok(())
 }
 
-/// One tensor edit planned against the current checkpoint bytes.
 struct PlannedEdit {
     name: String,
     offset: usize,
@@ -68,30 +78,36 @@ struct PlannedEdit {
     expect_after: String,
 }
 
-fn plan_edits(bytes: &[u8], patch: &KwsPatch, dir: &Direction) -> Result<Vec<PlannedEdit>> {
+fn plan_edits(bytes: &[u8], patch: &LoadedPatch, dir: &Direction) -> Result<Vec<PlannedEdit>> {
     let st = safetensors::SafeTensors::deserialize(bytes)
         .map_err(|e| KalwsError::msg(format!("safetensors: {e}")))?;
     let mut planned = Vec::new();
-    for t in &patch.tensors {
-        if t.form != "sparse" {
+    for (meta, delta) in patch.manifest.tensors.iter().zip(patch.delta.tensors.iter()) {
+        if delta.form != "sparse" && delta.form != "lowrank" {
+            return Err(KalwsError::msg(format!(
+                "{}: unknown patch form {}",
+                delta.name, delta.form
+            )));
+        }
+        if delta.indices.is_empty() && delta.form == "lowrank" {
             return Err(KalwsError::msg(
-                "only sparse patches are applied in phase 1; low-rank is a TODO",
+                "low-rank patch is missing stored changed indices",
             ));
         }
         let view = st
-            .tensor(&t.name)
-            .map_err(|e| KalwsError::msg(format!("patch tensor missing: {}: {e}", t.name)))?;
+            .tensor(&delta.name)
+            .map_err(|e| KalwsError::msg(format!("patch tensor missing: {}: {e}", delta.name)))?;
         let current_sha = sha256_bytes(view.data());
         let (expect_before, expect_after, values) = match dir {
             Direction::Apply => (
-                t.base_sha256.as_str(),
-                t.edited_sha256.clone(),
-                t.values.clone(),
+                meta.base_sha256.as_str(),
+                meta.edited_sha256.clone(),
+                delta.values.clone(),
             ),
             Direction::Revert => (
-                t.edited_sha256.as_str(),
-                t.base_sha256.clone(),
-                t.original_values.clone(),
+                meta.edited_sha256.as_str(),
+                meta.base_sha256.clone(),
+                delta.original_values.clone(),
             ),
         };
         if current_sha != expect_before {
@@ -99,14 +115,14 @@ fn plan_edits(bytes: &[u8], patch: &KwsPatch, dir: &Direction) -> Result<Vec<Pla
                 Direction::Apply => "base sha256 mismatch",
                 Direction::Revert => "edited sha256 mismatch; refuse to revert",
             };
-            return Err(KalwsError::msg(format!("{}: {what}", t.name)));
+            return Err(KalwsError::msg(format!("{}: {what}", delta.name)));
         }
         planned.push(PlannedEdit {
-            name: t.name.clone(),
+            name: delta.name.clone(),
             offset: data_offset(bytes, view.data())?,
             len: view.data().len(),
             dtype: view.dtype(),
-            indices: t.indices.clone(),
+            indices: delta.indices.clone(),
             values,
             expect_after,
         });
@@ -114,7 +130,6 @@ fn plan_edits(bytes: &[u8], patch: &KwsPatch, dir: &Direction) -> Result<Vec<Pla
     Ok(planned)
 }
 
-/// Byte offset of a tensor payload inside the checkpoint file.
 fn data_offset(file: &[u8], data: &[u8]) -> Result<usize> {
     let file_start = file.as_ptr() as usize;
     let data_start = data.as_ptr() as usize;

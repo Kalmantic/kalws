@@ -30,6 +30,9 @@ pub enum Command {
         eval_text: Option<PathBuf>,
         #[arg(long)]
         probe: Option<PathBuf>,
+        /// Skill name. Loads probes/<skill>.txt unless --probe is set.
+        #[arg(long)]
+        skill: Option<String>,
         /// Run the PeakWeights vs magnitude vs random knockout comparison.
         #[arg(long, default_value_t = true, action = clap::ArgAction::Set)]
         knockout: bool,
@@ -37,14 +40,18 @@ pub enum Command {
         agent: bool,
         #[arg(long, default_value_t = false)]
         dry_run: bool,
-        #[arg(long, default_value = "openai/gpt-4o-mini")]
-        agent_model: String,
-        #[arg(long, default_value_t = 96)]
+        /// OpenRouter model id, e.g. openai/gpt-4o-mini or anthropic/claude-3.5-sonnet.
+        #[arg(long, default_value = "openai/gpt-4o-mini", alias = "agent-model")]
+        editor_model: String,
+        /// Editor backend: openrouter or kalvin.
+        #[arg(long, default_value = "openrouter")]
+        editor_provider: String,
+        #[arg(long, default_value_t = 2048)]
         max_tokens: usize,
         #[arg(long, default_value_t = false)]
         metal: bool,
     },
-    /// Apply or revert a sparse weight patch.
+    /// Edit weights with a frontier model, or apply/revert a patch.
     Surge {
         #[arg(long)]
         model: String,
@@ -57,8 +64,41 @@ pub enum Command {
         /// Build a zeroing patch from a scan map.
         #[arg(long)]
         from_map: Option<PathBuf>,
+        /// Goal text for the editing loop, e.g. "raise math accuracy".
+        #[arg(long)]
+        goal: Option<String>,
+        /// Scan map used by the editor and by --protect-top.
+        #[arg(long)]
+        map: Option<PathBuf>,
+        /// Skill name or JSONL path used as the goal eval.
+        #[arg(long)]
+        skill_eval: Option<String>,
+        #[arg(long, default_value = "openai/gpt-4o-mini")]
+        editor_model: String,
+        /// Editor backend: openrouter or kalvin.
+        #[arg(long, default_value = "openrouter")]
+        editor_provider: String,
+        #[arg(long, default_value_t = 4)]
+        max_iters: usize,
+        /// Editor token budget.
+        #[arg(long, default_value_t = 8000)]
+        max_tokens: u64,
+        #[arg(long, default_value_t = 1.0)]
+        max_usd: f64,
+        /// Refuse edits that touch the top-K PeakWeights.
+        #[arg(long, default_value_t = 0)]
+        protect_top: usize,
+        /// Use the built-in mock editor. Implied when the chosen provider has no key.
+        #[arg(long, default_value_t = false)]
+        mock_editor: bool,
+        #[arg(long)]
+        trace: Option<PathBuf>,
+        #[arg(long, default_value_t = 256)]
+        max_eval_tokens: usize,
+        #[arg(long, default_value_t = false)]
+        metal: bool,
     },
-    /// Before/after eval, rescues vs regressions, rollback decision.
+    /// Held-out eval: baseline vs patched vs matched random control.
     Check {
         #[arg(long)]
         model: String,
@@ -66,9 +106,26 @@ pub enum Command {
         patch: PathBuf,
         #[arg(long)]
         eval_text: Option<PathBuf>,
-        #[arg(long, default_value_t = 96)]
+        #[arg(long)]
+        heldout_text: Option<PathBuf>,
+        #[arg(long, default_value = "tasks")]
+        tasks: PathBuf,
+        #[arg(long, default_value_t = 2048)]
         max_tokens: usize,
+        /// Minimum held-out goal improvement required to accept.
+        #[arg(long, default_value_t = 0.0)]
+        min_goal_delta: f64,
+        /// Maximum allowed drop in guard accuracy.
+        #[arg(long, default_value_t = 0.0)]
+        max_guard_drop: f64,
+        /// Maximum allowed held-out PPL increase.
+        #[arg(long, default_value_t = 0.05)]
+        max_ppl_increase: f64,
+        #[arg(long)]
+        output: Option<PathBuf>,
         #[arg(long, default_value_t = false)]
         metal: bool,
     },
+    /// Stdio MCP server exposing scan, surge, and check.
+    Mcp,
 }

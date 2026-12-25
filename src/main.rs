@@ -22,10 +22,12 @@ fn real_main() -> kalws::error::Result<()> {
             output,
             eval_text,
             probe,
+            skill,
             knockout,
             agent,
             dry_run,
-            agent_model,
+            editor_model,
+            editor_provider,
             max_tokens,
             metal,
         } => {
@@ -35,10 +37,12 @@ fn real_main() -> kalws::error::Result<()> {
                 output,
                 eval_text,
                 probe,
+                skill,
                 knockout,
                 agent,
                 dry_run,
-                agent_model,
+                editor_model,
+                editor_provider,
                 max_tokens,
                 metal,
             })?;
@@ -49,6 +53,19 @@ fn real_main() -> kalws::error::Result<()> {
             output,
             revert,
             from_map,
+            goal,
+            map,
+            skill_eval,
+            editor_model,
+            editor_provider,
+            max_iters,
+            max_tokens,
+            max_usd,
+            protect_top,
+            mock_editor,
+            trace,
+            max_eval_tokens,
+            metal,
         } => {
             run_surge(SurgeArgs {
                 model,
@@ -56,22 +73,50 @@ fn real_main() -> kalws::error::Result<()> {
                 output,
                 revert,
                 make_zero_map: from_map,
+                goal,
+                map,
+                skill_eval,
+                editor_model,
+                editor_provider,
+                max_iters,
+                max_tokens,
+                max_usd,
+                protect_top,
+                mock_editor,
+                trace,
+                max_eval_tokens,
+                metal,
             })?;
         }
         Command::Check {
             model,
             patch,
             eval_text,
+            heldout_text,
+            tasks,
             max_tokens,
+            min_goal_delta,
+            max_guard_drop,
+            max_ppl_increase,
+            output,
             metal,
         } => {
             run_check(CheckArgs {
                 model,
                 patch,
                 eval_text,
+                heldout_text,
+                tasks,
                 max_tokens,
+                min_goal_delta,
+                max_guard_drop,
+                max_ppl_increase,
+                output,
                 metal,
             })?;
+        }
+        Command::Mcp => {
+            kalws::mcp::serve_stdio()?;
         }
     }
     Ok(())

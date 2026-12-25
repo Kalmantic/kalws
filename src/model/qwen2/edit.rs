@@ -172,6 +172,15 @@ impl CausalLm for Qwen2Model {
             .to_vec1::<f32>()?)
     }
 
+    fn set_tensor_f32(&mut self, tensor: &str, data: &[f32]) -> Result<()> {
+        let (rows, cols) = self.weight_tensor(tensor)?.dims2()?;
+        if data.len() != rows * cols {
+            return Err(KalwsError::msg("tensor write length mismatch"));
+        }
+        let new = Tensor::from_vec(data.to_vec(), (rows, cols), &self.device)?;
+        self.replace_weight(tensor, new)
+    }
+
     fn device(&self) -> &candle_core::Device {
         &self.device
     }
