@@ -4,4 +4,9 @@
 *.kws-map.json
 *.kws-patch.json
 /models
+*.safetensors
+*.gguf
+*.bin
+*.pt
+*.onnx
 .DS_Store

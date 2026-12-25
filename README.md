@@ -2,9 +2,9 @@
 
 The model whisperer: teach a model without training it.
 
-`kalws` is an Apache-2.0 Rust CLI from Kalmantic AI Labs. It finds the few weights that matter in a small LLM and edits those weights directly. Scan finds them. Surge programs them. Check verifies the edit.
+`kalws` is a weight space programming CLI from Kalmantic AI Labs. It is built on PeakWeights by Thiyagarajan M and Vamshi Ambati ([https://peakweights.com](https://peakweights.com)). The tool finds the few weights that matter in a small LLM and edits those weights directly. Scan finds them. Surge programs them. Check verifies the edit.
 
-The tool is pure Rust. It loads Hugging Face checkpoints with Candle, memory-maps safetensors, and runs on CPU by default.
+The project is Apache-2.0 and pure Rust. It loads Hugging Face checkpoints with Candle, memory-maps safetensors, and runs on CPU by default.
 
 ## Why this exists
 
@@ -17,6 +17,31 @@ If a shortlist is real, knocking it out should hurt more than knocking out the l
 The requested target was Qwen3.5-0.8B. The latest published Candle crate is `candle-transformers` 0.11.1. That crate includes Qwen2 and Qwen3, and it does not include the Qwen3.5 hybrid Gated DeltaNet architecture. Open Candle pull requests for Qwen3.5 are not in the published crate.
 
 Phase 1 therefore uses **Qwen2.5-0.5B** (`Qwen2ForCausalLM`). It is the same family as the PeakWeights paper's Qwen2.5-7B, small enough for CPU, and supported by Candle's Qwen2 config. The loader is a local instrumented Qwen2, because stock Candle Qwen2 does not expose activation hooks or mutable weights.
+
+## Install and build
+
+You need a recent Rust toolchain (`rust-version` 1.85 or newer).
+
+```bash
+git clone https://github.com/Kalmantic/kalws.git
+cd kalws
+cargo build --release
+```
+
+The binary is `target/release/kalws`. CPU is the default. Metal is optional:
+
+```bash
+cargo build --release --features metal
+```
+
+Run the tests with:
+
+```bash
+cargo test
+cargo clippy --all-targets -- -D warnings
+```
+
+Point `--model` at a local folder, or pass a Hub id such as `Qwen/Qwen2.5-0.5B`. A Hub id downloads `config.json`, `tokenizer.json`, and `model.safetensors` into `~/.cache/kalws/models`. Set `HF_TOKEN` if the repo needs auth. Set `KALWS_CACHE` to change the cache folder.
 
 ## Commands
 
@@ -112,7 +137,7 @@ Knockout runs one edit at a time on a single loaded model. A full Qwen2.5-0.5B f
 
 ## Measured results
 
-These numbers were measured on this CPU machine (4 cores) with the release binary. The eval text is `eval/wikitext_sample.txt`, truncated to 96 tokens, which scored 95 next-token predictions. This is a short sanity check on that excerpt.
+These numbers were measured on this CPU machine (4 cores) with the release binary. The eval used only 95 tokens: `eval/wikitext_sample.txt`, truncated to 96 tokens, which scored 95 next-token predictions. Treat the table as a short sanity check on that excerpt. A 95-token eval is too small to stand in for WikiText-103 or for the paper's published 7B numbers.
 
 Command:
 
@@ -132,13 +157,13 @@ kalws scan --model /path/to/Qwen2.5-0.5B --top-k 50 \
 | Top weight | `model.layers.21.mlp.down_proj.weight[62, 567]`, value 0.6328125, score 1060.8109 |
 | Top-50 mix | 38 `down_proj`, 6 `gate_proj`, 6 `up_proj`; layers 2, 3, 5, 21, 23 |
 
-Knockout comparison, top-50 each:
+Knockout comparison on Qwen2.5-0.5B, top-50 each. Confirmed means the weight's eval ΔPPL beat the worst random knockout:
 
-| Shortlist | Mean ΔPPL | Median ΔPPL | Max ΔPPL | Confirmed | Group ΔPPL | Probe mean ΔPPL |
+| Shortlist | Confirmed | Mean ΔPPL | Median ΔPPL | Max ΔPPL | Group ΔPPL | Probe mean ΔPPL |
 | --- | --- | --- | --- | --- | --- | --- |
-| PeakWeights | 0.4878 | 0.0229 | 14.9318 | 33 / 50 | 155677.9292 | 5.5214 |
-| Magnitude | 0.0004 | 0.0000 | 0.0070 | 5 / 50 | 0.0176 | 0.000004 |
-| Random | 0.0000 | 0.0000 | 0.0009 | 0 / 50 | 0.0011 | -0.000024 |
+| PeakWeights | 33 / 50 | 0.4878 | 0.0229 | 14.9318 | 155677.9292 | 5.5214 |
+| Magnitude | 5 / 50 | 0.0004 | 0.0000 | 0.0070 | 0.0176 | 0.000004 |
+| Random | 0 / 50 | 0.0000 | 0.0000 | 0.0009 | 0.0011 | -0.000024 |
 
 The largest single PeakWeights knockout was `model.layers.2.mlp.down_proj.weight[62, 813]`, ΔPPL 14.9318, probe ΔPPL 100.5136. Zeroing the top PeakWeight neuron, row 62 of layer 21 `down_proj`, changed PPL by 1.0621.
 
@@ -164,20 +189,6 @@ Surge round-trip on the same BF16 checkpoint, zeroing the top 50 map weights:
 | Rescues | 1 |
 | Regressions | 41 |
 | Rollback | true |
-
-## Build and test
-
-```bash
-cargo build --release
-cargo test
-cargo clippy --all-targets -- -D warnings
-```
-
-CPU is the default. Metal is optional:
-
-```bash
-cargo build --release --features metal
-```
 
 ## What is stubbed
 
