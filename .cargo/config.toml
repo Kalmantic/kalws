@@ -6,3 +6,7 @@ rustflags = ["-C", "linker=gcc", "-C", "link-arg=-fuse-ld=bfd"]
 [env]
 CC = "gcc"
 CXX = "g++"
+
+# `cargo xtask verify` is the pre-push check.
+[alias]
+xtask = "run --package xtask --"
