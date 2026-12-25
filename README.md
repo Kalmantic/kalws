@@ -4,7 +4,7 @@ The model whisperer: teach a model without training it.
 
 `kalws` is a weight space programming CLI from Kalmantic AI Labs. It is built on PeakWeights by Thiyagarajan M and Vamshi Ambati ([https://peakweights.com](https://peakweights.com)). The tool finds the few weights that matter in a small LLM and edits those weights directly. Scan finds them. Surge programs them. Check verifies the edit.
 
-The project is Apache-2.0 and pure Rust. It loads Hugging Face checkpoints with Candle, memory-maps safetensors, and runs on CPU by default.
+The project is MIT-licensed and pure Rust. It loads Hugging Face checkpoints with Candle, memory-maps safetensors, and runs on CPU by default.
 
 ## Why this exists
 
@@ -200,6 +200,6 @@ Surge round-trip on the same BF16 checkpoint, zeroing the top 50 map weights:
 
 ## License
 
-Apache-2.0. See `LICENSE` and `NOTICE`.
+MIT. See `LICENSE` and `NOTICE`.
 
 PeakWeights scoring follows Thiyagarajan M and Vamshi Ambati, "PeakWeights: Data-Free Discovery of Critical LLM Parameters", https://peakweights.com.
