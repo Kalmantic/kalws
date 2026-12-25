@@ -1,0 +1,6 @@
+Pride and Prejudice eval text
+Source: Jane Austen, Pride and Prejudice, Project Gutenberg eBook 1342
+https://www.gutenberg.org/ebooks/1342
+License: public domain in the United States. The Project Gutenberg header and footer were removed. The excerpt covers the opening chapters and is split into eval/pride_dev.txt and eval/pride_heldout.txt.
+
+The short file eval/wikitext_sample.txt is a brief factual excerpt kept for quick smoke tests. The larger Pride and Prejudice files are the default check corpus.

@@ -3,6 +3,10 @@
 .cache
 *.kws-map.json
 *.kws-patch.json
+/kalws-patch
+/mcp-surge-patch
+surge-trace.jsonl
+mcp-scan.kws-map.json
 /models
 *.safetensors
 *.gguf

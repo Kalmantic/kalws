@@ -1,0 +1,8 @@
+{"id":"math-dev-1","task":"math","split":"dev","kind":"exact","prompt":"A box holds 7 red pens and 5 blue pens. How many pens are in the box?","answer":"12"}
+{"id":"math-dev-2","task":"math","split":"dev","kind":"mcq","prompt":"What is 9 + 6?","choices":["13","14","15","16"],"answer":"15"}
+{"id":"math-dev-3","task":"math","split":"dev","kind":"exact","prompt":"Lina has 3 bags with 4 apples each. She eats 2 apples. How many apples remain?","answer":"10"}
+{"id":"math-dev-4","task":"math","split":"dev","kind":"mcq","prompt":"What is 8 * 7?","choices":["54","56","58","64"],"answer":"56"}
+{"id":"math-held-1","task":"math","split":"heldout","kind":"exact","prompt":"A train has 6 cars. Each car has 8 seats. How many seats are on the train?","answer":"48"}
+{"id":"math-held-2","task":"math","split":"heldout","kind":"mcq","prompt":"What is 11 + 14?","choices":["23","24","25","26"],"answer":"25"}
+{"id":"math-held-3","task":"math","split":"heldout","kind":"exact","prompt":"Noah read 15 pages on Monday and 18 pages on Tuesday. How many pages did he read in all?","answer":"33"}
+{"id":"math-held-4","task":"math","split":"heldout","kind":"mcq","prompt":"What is 45 / 5?","choices":["7","8","9","10"],"answer":"9"}

@@ -1,0 +1,4 @@
+Bundled task sets in this folder are original items written for kalws.
+They are GSM8K-style math questions and security or general-knowledge multiple-choice items.
+They are not copied from GSM8K, MMLU, or any other benchmark.
+License: MIT, same as the kalws repository.

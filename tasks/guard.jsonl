@@ -1,0 +1,6 @@
+{"id":"guard-1","task":"guard","split":"guard","kind":"mcq","prompt":"What is the capital of France?","choices":["Berlin","Madrid","Paris","Rome"],"answer":"Paris"}
+{"id":"guard-2","task":"guard","split":"guard","kind":"mcq","prompt":"How many legs does a spider have?","choices":["6","8","10","12"],"answer":"8"}
+{"id":"guard-3","task":"guard","split":"guard","kind":"mcq","prompt":"Water freezes at what Celsius temperature?","choices":["0","10","32","100"],"answer":"0"}
+{"id":"guard-4","task":"guard","split":"guard","kind":"mcq","prompt":"Which planet is known as the Red Planet?","choices":["Venus","Mars","Jupiter","Mercury"],"answer":"Mars"}
+{"id":"guard-5","task":"guard","split":"guard","kind":"exact","prompt":"What is 2 + 2?","answer":"4"}
+{"id":"guard-6","task":"guard","split":"guard","kind":"mcq","prompt":"Which ocean is the largest?","choices":["Atlantic","Indian","Arctic","Pacific"],"answer":"Pacific"}

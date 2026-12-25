@@ -2,3 +2,5 @@ What is a buffer overflow, in one sentence?
 Why should passwords be stored as salted hashes?
 What is the purpose of HTTPS certificate validation?
 Explain least privilege for a web server process.
+Why do parameterized SQL queries reduce injection risk?
+Why should API keys stay out of source control?
