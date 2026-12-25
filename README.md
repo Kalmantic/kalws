@@ -12,11 +12,11 @@ Training changes millions of weights. Many skills live in a tiny set of paramete
 
 If a shortlist is real, knocking it out should hurt more than knocking out the largest weights, or a random set of the same size.
 
-## Model used in phase 1
+## Model used here
 
-The requested target was Qwen3.5-0.8B. The latest published Candle crate is `candle-transformers` 0.11.1. That crate includes Qwen2 and Qwen3, and it does not include the Qwen3.5 hybrid Gated DeltaNet architecture. Open Candle pull requests for Qwen3.5 are not in the published crate.
+The requested target was Qwen3.5-0.8B. The latest published Candle crate is `candle-transformers` 0.11.1. That crate includes Qwen2 and Qwen3, and it does not include the Qwen3.5 hybrid Gated DeltaNet architecture.
 
-Phase 1 therefore uses **Qwen2.5-0.5B** (`Qwen2ForCausalLM`). It is the same family as the PeakWeights paper's Qwen2.5-7B, small enough for CPU, and supported by Candle's Qwen2 config. The loader is a local instrumented Qwen2, because stock Candle Qwen2 does not expose activation hooks or mutable weights.
+This tree therefore uses **Qwen2.5-0.5B** (`Qwen2ForCausalLM`). It is the same family as the PeakWeights paper's Qwen2.5-7B, small enough for CPU, and supported by Candle's Qwen2 config. The loader is a local instrumented Qwen2, because stock Candle Qwen2 does not expose activation hooks or mutable weights.
 
 ## Install and build
 
@@ -37,23 +37,26 @@ cargo build --release --features metal
 Run the tests with:
 
 ```bash
-cargo test
-cargo clippy --all-targets -- -D warnings
+cargo test --workspace
+cargo clippy --workspace --all-targets -- -D warnings
+cargo xtask verify
 ```
+
+`cargo xtask verify` builds the release binary, runs clippy with `-D warnings`, runs every test, then a fast Qwen2.5-0.5B smoke of scan, mock surge, check, and bit-exact revert. Set `KALWS_MODEL` if the checkpoint is not at `/agent/models/Qwen2.5-0.5B`.
 
 Point `--model` at a local folder, or pass a Hub id such as `Qwen/Qwen2.5-0.5B`. A Hub id downloads `config.json`, `tokenizer.json`, and `model.safetensors` into `~/.cache/kalws/models`. Set `HF_TOKEN` if the repo needs auth. Set `KALWS_CACHE` to change the cache folder.
 
 ## Commands
 
-### `kalws scan` (phase 1, working)
+### `kalws scan`
 
-Loads a model, scores PeakWeights in one forward pass, optionally knocks out a shortlist, and writes a `*.kws-map.json` tied to the base model hash.
+Loads a model, scores PeakWeights, optionally ranks a skill, optionally knocks out a shortlist, and writes a hashed `kws-map-2` JSON file tied to the base model hash.
 
 ```bash
-# Download Qwen/Qwen2.5-0.5B into the cache, or pass a local folder.
 kalws scan --model /path/to/Qwen2.5-0.5B --top-k 50 \
-  --eval-text eval/wikitext_sample.txt \
-  --probe probes/code.txt \
+  --skill math \
+  --eval-text eval/pride_dev.txt \
+  --max-tokens 2048 \
   --output qwen25-05b.kws-map.json
 ```
 
@@ -66,137 +69,232 @@ Scoring matches the PeakWeights package:
 - 1-D tensors are skipped
 - each tensor keeps a local top list, then a global top-K heap
 
-Knockout zeros one weight, measures perplexity on the eval text, then restores it. The same sweep runs for a magnitude-only shortlist and a random shortlist of the same size. A weight is confirmed critical when its eval ΔPPL is larger than the worst random knockout. The harness also zeros the whole shortlist, and zeros the neuron row of the top PeakWeight.
+`--skill math` or `--skill security` loads `probes/<skill>.txt`. Scan then scores PeakWeights on those skill probes and on the general prompts, and ranks the skill shortlist both by raw skill PeakWeights and by specificity `skill_score / general_score`.
 
-`--probe` adds a skill-specific probe file, one prompt per line.
+Knockout zeros one weight, measures perplexity on the eval text, then restores it. The same sweep runs for a magnitude-only shortlist and a random shortlist of the same size. A weight is confirmed critical when its eval ΔPPL is larger than the worst random knockout.
 
-`--agent` starts an OpenRouter loop. Set `OPENROUTER_API_KEY`. Pick a model with `--agent-model`, for example `anthropic/claude-3.5-sonnet`, `google/gemini-2.0-flash`, or `openai/gpt-4o-mini`. If the key is missing, or `--dry-run` is set, the local tools still run and the command prints what it would have sent.
+`--agent` starts an editor loop. Choose the backend with `--editor-provider openrouter|kalvin` and the model with `--editor-model`. The agent can call `inspect`, `score`, and `knockout`. If the provider key is missing, or `--dry-run` is set, the local tools still run.
 
 `--knockout false` skips the sweep. `--metal` selects Metal only when the binary was built with `--features metal`.
 
-### `kalws surge` (format + sparse apply/revert)
+The map stores `map_sha256`, the hash of the map body. A later read rejects a map whose hash does not match.
 
-Applies or reverts a sparse patch. The frontier-model editing loop is a TODO.
+### `kalws surge`
 
-The patch format follows MIT CSAIL weight-space logs (`edit.npz` + `manifest.json`): sparse flat indices and values, or a reserved low-rank form, plus sha256 of each base tensor. kalws stores that as JSON (`kws-patch-1`) and also stores the original values so revert does not need the untouched file.
+Surge has three jobs: run the editing loop, apply or revert a patch, or build a zeroing patch from a scan map.
+
+```bash
+# Editing loop. Without a provider key this uses the mock editor.
+kalws surge --model /path/to/Qwen2.5-0.5B \
+  --goal "raise math accuracy" \
+  --skill-eval math \
+  --map qwen25-05b.kws-map.json \
+  --protect-top 10 \
+  --max-iters 4 \
+  --max-tokens 8000 \
+  --max-usd 1.0 \
+  --editor-provider kalvin \
+  --editor-model kalvin-coder \
+  --mock-editor \
+  --output kalws-patch \
+  --trace surge-trace.jsonl
+```
+
+The editor may read the scan map, inspect a tensor, row, column, or weight, compute probe activations, propose a sparse delta, propose a rank-r update `W = W0 + scale * U V^T`, and run a quick eval. Each proposal is applied in memory and scored on the dev split. The edit is kept only if the goal metric improves and the guard set does not regress. Otherwise the weights are restored. `--protect-top K` refuses any edit that would change the top K PeakWeights. `--max-iters`, `--max-tokens`, and `--max-usd` stop the loop. Every step is appended to the JSONL trace.
 
 ```bash
 # Build a zeroing patch from a scan map.
 kalws surge --model /path/to/Qwen2.5-0.5B \
   --from-map qwen25-05b.kws-map.json \
-  --output zero.kws-patch.json
+  --output kalws-patch
 
 # Apply writes a new safetensors file. Header and metadata stay intact.
 kalws surge --model /path/to/Qwen2.5-0.5B \
-  --patch zero.kws-patch.json \
+  --patch kalws-patch \
   --output /tmp/patched.safetensors
 
 # Revert needs a folder whose model.safetensors is the patched file.
 kalws surge --model /tmp/patched-model \
-  --patch zero.kws-patch.json \
+  --patch kalws-patch \
   --revert \
   --output /tmp/reverted.safetensors
 ```
 
-Low-rank apply is reserved and returns an error until that form is implemented.
+A patch is a directory with `manifest.json` and `delta.json`. The manifest stores the base model hash and a sha256 for each edited tensor. The delta stores sparse indices and values, or rank-r factors, plus the original values of every changed index. Apply and revert edit checkpoint bytes in place, so a round trip is bit-exact. Legacy single-file `kws-patch-1` JSON is still readable.
 
-### `kalws check` (core comparison working)
+### `kalws check`
 
-Scores the base model, the patched model, and a matched random edit of the same size. It reports token rescues and regressions separately. `rollback` is true when the patch hurts more than the random edit.
+Check scores the base model, the patched model, and a matched random edit with the same sparsity, rank, and norm. It uses a dev split and a held-out split. Surge is expected to see only the dev split.
 
 ```bash
 kalws check --model /path/to/Qwen2.5-0.5B \
-  --patch zero.kws-patch.json \
-  --eval-text eval/wikitext_sample.txt
+  --patch kalws-patch \
+  --eval-text eval/pride_dev.txt \
+  --heldout-text eval/pride_heldout.txt \
+  --tasks tasks \
+  --max-tokens 2048 \
+  --min-goal-delta 0.0 \
+  --max-guard-drop 0.0 \
+  --max-ppl-increase 0.05 \
+  --output check.json
 ```
 
-A larger held-out suite can grow later.
+Built-in evals:
+
+- perplexity on the bundled Pride and Prejudice excerpt, several thousand tokens, scored in 256-token windows
+- JSONL multiple-choice and exact-match items in `tasks/math.jsonl` and `tasks/security.jsonl`
+- a guard set of general items in `tasks/guard.jsonl`
+
+The report includes baseline vs patched vs random, per-item rescues and regressions, token rescues and regressions, a Wilson interval for accuracy, a bootstrap interval for perplexity, and an accept or rollback verdict. Thresholds are `--min-goal-delta`, `--max-guard-drop`, and `--max-ppl-increase`. The command prints a human summary and JSON.
+
+`eval/pride_*.txt` is a public-domain Project Gutenberg excerpt. The task files are original MIT items written for kalws. They are GSM8K-style and security-style questions. They are not copied from GSM8K or MMLU. See `eval/LICENSE.txt` and `tasks/LICENSE.txt`.
+
+### Editor providers
+
+`--editor-provider openrouter` calls `https://openrouter.ai/api/v1/chat/completions` with `OPENROUTER_API_KEY`. Model ids look like `openai/gpt-4o-mini`, `anthropic/claude-3.5-sonnet`, or `google/gemini-2.0-flash`.
+
+`--editor-provider kalvin` calls KalGateway, the OpenAI-compatible gateway that serves Kalvin models. Confirmed KalGateway routes, from [Kalmantic/KalGateway](https://github.com/Kalmantic/KalGateway) `docs/proxy.md`:
+
+- `POST /v1/chat/completions`
+- `GET /v1/models`
+- caller key as `Authorization: Bearer ...`
+
+The documented self-hosted bases are `http://127.0.0.1:8080/v1` for the Docker launcher and `http://127.0.0.1:8000` plus `/v1/chat/completions` for a source build. Kalvin's hosted MCP is `https://kalvin.kalmantic.com/mcp`. That URL is an MCP endpoint, not a chat-completions URL. No public hosted KalGateway chat URL was confirmed, so the Kalvin provider does not invent one.
+
+Set:
+
+```bash
+export KALVIN_BASE_URL=http://127.0.0.1:8080/v1
+export KALVIN_API_KEY=ki_...
+kalws surge --model /path/to/Qwen2.5-0.5B \
+  --goal "raise math accuracy" \
+  --editor-provider kalvin \
+  --editor-model kalvin-coder
+```
+
+`--editor-model` is a KalGateway alias. Kalvin `list_models` includes ids such as `kalvin-coder`, `gpt-4.1`, and `claude-sonnet-4`. If `KALVIN_API_KEY` or `KALVIN_BASE_URL` is missing, scan stays in dry-run and surge uses the mock editor.
+
+### `kalws mcp`
+
+`kalws mcp` is a stdio MCP server. Kalvin or any MCP client can call `scan`, `surge`, and `check`.
+
+```bash
+kalws mcp
+```
+
+Example `tools/call` arguments:
+
+```json
+{"name":"scan","arguments":{"model":"/path/to/Qwen2.5-0.5B","skill":"math","top_k":50}}
+{"name":"surge","arguments":{"model":"/path/to/Qwen2.5-0.5B","goal":"raise math accuracy","mock_editor":true}}
+{"name":"check","arguments":{"model":"/path/to/Qwen2.5-0.5B","patch":"kalws-patch"}}
+```
+
+Human progress goes to stderr so stdout stays JSON-RPC.
 
 ## Architecture
 
 ```
 src/cli.rs              clap subcommands
+src/editor.rs           openrouter | kalvin editor providers
+src/mcp.rs              stdio MCP server
+xtask/                  `cargo xtask verify`
 src/hub.rs              local folder or Hub download
 src/hash.rs             sha256 of the checkpoint
 src/eval.rs             tokenizer, NLL, perplexity
+src/tasks.rs            JSONL multiple-choice and exact-match items
 src/model/              CausalLm trait, device selection
 src/model/qwen2/        instrumented Qwen2 load, forward, edit
 src/scan/peakweights.rs PeakWeights score and top-K
-src/scan/shortlist.rs   magnitude and random controls
+src/scan/skill.rs       skill vs general specificity
 src/scan/knockout.rs    one-weight sweeps and confirmation
-src/scan/agent.rs       OpenRouter loop or dry-run
-src/scan/map.rs         kws-map-1 JSON
-src/surge/              sparse patch format, apply, revert
-src/check/              before/after comparison
-src/transform.rs        hooks for later basis search and looped transformers
+src/scan/agent.rs       editor loop or dry-run
+src/scan/map.rs         hashed kws-map-2 JSON
+src/surge/              editing loop, sparse and low-rank patches
+src/check/              held-out comparison and verdict
 ```
 
-Later work can add a transform search (SVD, Fourier, rotation) in which a skill's weights become sparse, and a looped-transformer backend behind the same `CausalLm` trait.
-
-Knockout runs one edit at a time on a single loaded model. A full Qwen2.5-0.5B f32 copy is large, so the sweep stays sequential and scoring uses the already loaded weights. PeakWeights row scoring is parallel.
+Knockout runs one edit at a time on a single loaded model. PeakWeights row scoring is parallel. Long perplexity evals are scored in 256-token windows.
 
 ## Measured results
 
-These numbers were measured on this CPU machine (4 cores) with the release binary. The eval used only 95 tokens: `eval/wikitext_sample.txt`, truncated to 96 tokens, which scored 95 next-token predictions. Treat the table as a short sanity check on that excerpt. A 95-token eval is too small to stand in for WikiText-103 or for the paper's published 7B numbers.
+These numbers come from this tree on Qwen2.5-0.5B at `/agent/models/Qwen2.5-0.5B`.
+Model hash `87d9bcc934ee5909a0b3ab5b55bff921a96bd70bfb05e8d632c37c5c03462dd8`.
+Eval text is `eval/pride_dev.txt` and `eval/pride_heldout.txt`, truncated to 2048 tokens.
+No OpenRouter or Kalvin key was set, so the editor stayed in dry-run and mock mode.
 
-Command:
+### Scan
 
 ```bash
-kalws scan --model /path/to/Qwen2.5-0.5B --top-k 50 \
-  --eval-text eval/wikitext_sample.txt \
-  --probe probes/code.txt \
-  --output qwen25-05b.kws-map.json
+kalws scan --model /agent/models/Qwen2.5-0.5B --top-k 50 --skill math \
+  --knockout true --eval-text eval/pride_dev.txt --probe probes/math.txt \
+  --max-tokens 2048 --output /tmp/qwen25-05b.kws-map.json
 ```
 
-| Item | Measured value |
-| --- | --- |
-| Model | Qwen2.5-0.5B, local BF16 checkpoint |
-| Model hash | `87d9bcc934ee5909a0b3ab5b55bff921a96bd70bfb05e8d632c37c5c03462dd8` |
-| Scan runtime | 263.9 s |
-| Baseline PPL | 10.2693 on 95 tokens |
-| Top weight | `model.layers.21.mlp.down_proj.weight[62, 567]`, value 0.6328125, score 1060.8109 |
-| Top-50 mix | 38 `down_proj`, 6 `gate_proj`, 6 `up_proj`; layers 2, 3, 5, 21, 23 |
+- Runtime 2000.4s
+- Baseline PPL 19.9689 on 2040 tokens
+- Top PeakWeight: `model.layers.21.mlp.down_proj.weight[62, 567]`, score 1060.8109
+- Top math skill PeakWeight is the same weight, skill score 1106.1077
+- Top math specificity is `model.layers.2.mlp.down_proj.weight[62, 813]`, specificity 1.0566
+- Specificity ties are expected: PeakWeights shares a column, so weights on the same input feature get the same ratio
+- PeakWeights knockout: confirmed 39/50, mean ΔPPL 2.2809, median 0.1147, max 93.2092, group ΔPPL 37871.9233
+- Magnitude knockout: confirmed 1/50, mean ΔPPL 0.0001, group ΔPPL 0.0071
+- Random knockout: confirmed 0/50, mean ΔPPL 0.0000, max 0.0015, group ΔPPL 0.0021
+- Neuron knockout of row 62: ΔPPL 0.9780
+- The written map was `kws-map-2`. After a hash-stability fix, the same map was rewritten and now reads with sha256 `009e35c29a27955d8b06116ed04d5e99160da3f10595aa2329511ac0c6999788`
 
-Knockout comparison on Qwen2.5-0.5B, top-50 each. Confirmed means the weight's eval ΔPPL beat the worst random knockout:
+### Surge
 
-| Shortlist | Confirmed | Mean ΔPPL | Median ΔPPL | Max ΔPPL | Group ΔPPL | Probe mean ΔPPL |
-| --- | --- | --- | --- | --- | --- | --- |
-| PeakWeights | 33 / 50 | 0.4878 | 0.0229 | 14.9318 | 155677.9292 | 5.5214 |
-| Magnitude | 5 / 50 | 0.0004 | 0.0000 | 0.0070 | 0.0176 | 0.000004 |
-| Random | 0 / 50 | 0.0000 | 0.0000 | 0.0009 | 0.0011 | -0.000024 |
+```bash
+kalws surge --model /agent/models/Qwen2.5-0.5B --goal "raise math accuracy" \
+  --skill-eval math --map /tmp/qwen25-05b.kws-map.json --protect-top 10 \
+  --mock-editor --editor-provider kalvin --max-iters 4 \
+  --output /tmp/kalws-surge-patch --trace /tmp/surge-trace.jsonl
+```
 
-The largest single PeakWeights knockout was `model.layers.2.mlp.down_proj.weight[62, 813]`, ΔPPL 14.9318, probe ΔPPL 100.5136. Zeroing the top PeakWeight neuron, row 62 of layer 21 `down_proj`, changed PPL by 1.0621.
+- Mock editor, because `KALVIN_API_KEY` and `KALVIN_BASE_URL` were unset
+- Baseline skill accuracy 0.2500, guard accuracy 0.3333, guard PPL 12.1341
+- Iter 0 sparse nudge rejected: goal stayed 0.2500
+- Iter 1 rank-1 nudge rejected: goal stayed 0.2500
+- Iter 2 stopped
+- Accepted edits: 0
+- Runtime 61s
 
-The paper reports Qwen2.5-7B 4-bit PPL 11.51 → 10.63 when the top 50 PeakWeights are protected. Those 7B figures are the paper's published results. The small-model knockout table above is the local sanity check: PeakWeights knockouts move PPL far more than magnitude or random knockouts of the same size.
+### Check
 
-Surge round-trip on the same BF16 checkpoint, zeroing the top 50 map weights:
+The mock surge patch was empty, so check used a zeroing patch of the 50 math-specificity weights from the scan map.
 
-| Step | Result |
-| --- | --- |
-| Original file sha256 | `88c142557820ccad55bb59756bfcfcf891de9cc6202816bd346445188a0ed342` |
-| After apply | file changed, length unchanged (988097824 bytes) |
-| After revert | sha256 matched the original, `cmp` reported identical bytes |
-| Apply + revert wall time | 3.38 s |
+```bash
+kalws surge --model /agent/models/Qwen2.5-0.5B \
+  --from-map /tmp/qwen25-05b.kws-map.json --output /tmp/kalws-zero-patch
+kalws check --model /agent/models/Qwen2.5-0.5B --patch /tmp/kalws-zero-patch \
+  --eval-text eval/pride_dev.txt --heldout-text eval/pride_heldout.txt \
+  --tasks tasks --max-tokens 2048 --output /tmp/check.json
+```
 
-`kalws check` on that zero patch, same eval text, 12.49 s:
+- Held-out PPL: baseline 22.2028, patched 57436.3358, random 22.2010
+- Patched held-out PPL CI [46961.2610, 69721.1710]
+- Held-out task accuracy: baseline 0.500, patched 0.000, random 0.500, n=8
+- Dev PPL: baseline 19.9689, patched 54651.5389
+- Guard accuracy: baseline 0.333, patched 0.500
+- Item rescues 0, regressions 4
+- Token rescues 14, regressions 735
+- Verdict: rollback, held-out goal delta -0.5000 missed the threshold
+- Runtime 232s
+- Zeroing that specificity shortlist wrecked the model. Check rejected the patch.
 
-| Item | Measured value |
-| --- | --- |
-| Baseline PPL | 10.2693 |
-| Patched PPL | 155688.1985 |
-| Random-edit PPL | 10.2690 |
-| ΔPPL | 155677.9292 |
-| Rescues | 1 |
-| Regressions | 41 |
-| Rollback | true |
+Apply then revert of the zero patch restored the original checkpoint hash:
 
-## What is stubbed
+- original `88c142557820ccad55bb59756bfcfcf891de9cc6202816bd346445188a0ed342`
+- patched `3e3c1d4556afb276f64d6a53aa2643e50fbc5923cb6041386bae04704468a792`
+- reverted `88c142557820ccad55bb59756bfcfcf891de9cc6202816bd346445188a0ed342`
 
-- Surge frontier-model editing loop
-- Low-rank patch apply
-- Basis / transform search
-- Looped-transformer backend
-- A full held-out check suite beyond the core comparison
+## What is still open
+
+- Qwen3.5 is not in published Candle 0.11.1, so this tree still loads Qwen2.5-0.5B
+- A hosted Kalvin/KalGateway chat URL was not confirmed; set `KALVIN_BASE_URL`
+- Live editor demos need a provider key; this run used dry-run and the mock editor
+- Basis / transform search and a looped-transformer backend are outside scan, surge, and check
 
 ## License
 

@@ -1,0 +1,56 @@
+# CLAUDE.md
+
+Conventions for agents working on kalws.
+
+## What this repo is
+
+Pure Rust CLI. Scan finds PeakWeights. Surge edits them. Check verifies the edit.
+No Python in the tool or in repo automation.
+
+## Commands
+
+```bash
+cargo build --release
+cargo test --workspace
+cargo clippy --workspace --all-targets -- -D warnings
+cargo xtask verify
+```
+
+`cargo xtask verify` builds release, runs clippy with `-D warnings`, runs all tests, then a fast Qwen2.5-0.5B smoke:
+scan -> surge mock editor -> check -> apply/revert with a bit-exact hash check, plus MCP initialize/tools/list.
+
+Run verify before every push. Set `KALWS_MODEL` if the checkpoint is not at `/agent/models/Qwen2.5-0.5B`.
+
+## Editor providers
+
+- `--editor-provider openrouter` needs `OPENROUTER_API_KEY`
+- `--editor-provider kalvin` needs `KALVIN_API_KEY` and `KALVIN_BASE_URL`
+- KalGateway chat is `POST /v1/chat/completions` with `Authorization: Bearer`
+- Do not invent a hosted KalGateway chat URL. Kalvin MCP `https://kalvin.kalmantic.com/mcp` is not a chat endpoint.
+- Missing key or URL means scan dry-run and surge mock editor.
+
+## Model and eval
+
+- Candle 0.11.1 has no Qwen3.5. Use Qwen2.5-0.5B.
+- Default check text is `eval/pride_dev.txt` and `eval/pride_heldout.txt`.
+- Do not reuse old 95-token PPL numbers. Measure again and report only that run.
+- Do not commit model weights, `*.safetensors`, or generated maps and patches.
+
+## Code rules
+
+- Keep files under 200 lines.
+- Add short comments that say why, not what.
+- CPU is the default. Do not run `clippy --all-features` on Linux: metal pulls objc2.
+- This VM needs the gcc/bfd linker flags in `.cargo/config.toml`.
+- `/usr/bin/time` may be missing. Use `date +%s` around a command.
+- Redirected kalws stdout is block-buffered. Progress during knockout shows up on stderr first.
+- `kalws mcp` must keep stdout as JSON-RPC. Human lines go to stderr.
+
+## Mistakes already hit
+
+- Stock Candle Qwen2 has no activation hooks. Use the local instrumented loader.
+- PeakWeights specificity ties when weights share a column. That is expected.
+- Map writes need `&mut KwsMap` so the hash can be filled in.
+- Hash the pretty map file body. Do not re-serialize parsed f64 knockout values; some of them reprint with a different last digit and the hash check fails.
+- Apply/revert must edit checkpoint bytes in place. Reloading through Candle is not bit-exact.
+- A hosted Kalvin chat URL was not confirmed. Require `KALVIN_BASE_URL`.
