@@ -1,0 +1,49 @@
+[package]
+name = "kalws"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+authors = ["Kalmantic AI Labs"]
+description = "KalWeightSpace: teach or fix a small LLM by finding and editing the few weights that matter."
+repository = "https://origin.cursor.com/git/thiyagarajan-gmail-com/tmp-e04bdae10819e844"
+readme = "README.md"
+rust-version = "1.85"
+
+[features]
+default = []
+# Optional Apple Metal backend. CPU is the default path.
+metal = ["candle-core/metal", "candle-nn/metal", "candle-transformers/metal"]
+
+[dependencies]
+anyhow = "1"
+candle-core = "0.11.1"
+candle-nn = "0.11.1"
+candle-transformers = "0.11.1"
+clap = { version = "4", features = ["derive"] }
+hex = "0.4"
+memmap2 = "0.9"
+rand = "0.8"
+rayon = "1"
+half = "2"
+safetensors = "0.8"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+thiserror = "2"
+tokenizers = "0.21"
+ureq = { version = "2.12", features = ["tls", "json"] }
+
+[dev-dependencies]
+tempfile = "3"
+
+[lib]
+name = "kalws"
+path = "src/lib.rs"
+
+[[bin]]
+name = "kalws"
+path = "src/main.rs"
+
+[profile.release]
+lto = false
+codegen-units = 16

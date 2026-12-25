@@ -1,0 +1,182 @@
+//! Read and write individual weights and neurons.
+
+use candle_core::{IndexOp, Tensor};
+
+use super::layers::Linear;
+use super::Qwen2Model;
+use crate::error::{KalwsError, Result};
+use crate::model::weights::ActivationCapture;
+use crate::model::CausalLm;
+
+impl Qwen2Model {
+    fn linear_mut(&mut self, name: &str) -> Result<&mut Linear> {
+        if name == "lm_head.weight" {
+            return Err(KalwsError::msg(
+                "lm_head is stored separately; use set_weight",
+            ));
+        }
+        for layer in &mut self.layers {
+            for lin in [
+                &mut layer.q,
+                &mut layer.k,
+                &mut layer.v,
+                &mut layer.o,
+                &mut layer.gate,
+                &mut layer.up,
+                &mut layer.down,
+            ] {
+                if lin.name == name {
+                    return Ok(lin);
+                }
+            }
+        }
+        Err(KalwsError::msg(format!("unknown tensor {name}")))
+    }
+
+    pub(super) fn weight_tensor(&self, name: &str) -> Result<&Tensor> {
+        if name == "lm_head.weight" {
+            return Ok(&self.lm_head);
+        }
+        if name == "model.embed_tokens.weight" {
+            return Ok(&self.embed);
+        }
+        for layer in &self.layers {
+            for lin in [
+                &layer.q,
+                &layer.k,
+                &layer.v,
+                &layer.o,
+                &layer.gate,
+                &layer.up,
+                &layer.down,
+            ] {
+                if lin.name == name {
+                    return Ok(&lin.weight);
+                }
+            }
+        }
+        Err(KalwsError::msg(format!("unknown tensor {name}")))
+    }
+
+    fn replace_weight(&mut self, name: &str, tensor: Tensor) -> Result<()> {
+        if name == "lm_head.weight" {
+            self.lm_head = tensor.clone();
+            if self.tied {
+                self.embed = tensor;
+            }
+            return Ok(());
+        }
+        if name == "model.embed_tokens.weight" {
+            self.embed = tensor.clone();
+            if self.tied {
+                self.lm_head = tensor;
+            }
+            return Ok(());
+        }
+        self.linear_mut(name)?.weight = tensor;
+        Ok(())
+    }
+}
+
+impl CausalLm for Qwen2Model {
+    fn forward_logits(&mut self, token_ids: &[u32]) -> Result<Tensor> {
+        let mut capture = None;
+        let hidden = self.hidden_states(token_ids, &mut capture)?;
+        Ok(hidden.matmul(&self.lm_head.t()?)?)
+    }
+
+    fn forward_capture(
+        &mut self,
+        token_ids: &[u32],
+        capture: &mut ActivationCapture,
+    ) -> Result<Tensor> {
+        let mut capture = Some(capture);
+        let hidden = self.hidden_states(token_ids, &mut capture)?;
+        Ok(hidden.matmul(&self.lm_head.t()?)?)
+    }
+
+    fn get_weight(&self, tensor: &str, row: usize, col: usize) -> Result<f32> {
+        let w = self.weight_tensor(tensor)?;
+        Ok(w.i((row, col))?.to_vec0::<f32>()?)
+    }
+
+    fn set_weight(&mut self, tensor: &str, row: usize, col: usize, value: f32) -> Result<()> {
+        let w = self.weight_tensor(tensor)?.clone();
+        let (rows, cols) = w.dims2()?;
+        let mut data = w.flatten_all()?.to_vec1::<f32>()?;
+        if row >= rows || col >= cols {
+            return Err(KalwsError::msg("weight index out of range"));
+        }
+        data[row * cols + col] = value;
+        let new = Tensor::from_vec(data, (rows, cols), &self.device)?;
+        self.replace_weight(tensor, new)
+    }
+
+    fn zero_neuron(&mut self, tensor: &str, row: usize) -> Result<Vec<f32>> {
+        let w = self.weight_tensor(tensor)?.clone();
+        let (rows, cols) = w.dims2()?;
+        if row >= rows {
+            return Err(KalwsError::msg("neuron row out of range"));
+        }
+        let mut data = w.flatten_all()?.to_vec1::<f32>()?;
+        let start = row * cols;
+        let saved = data[start..start + cols].to_vec();
+        for v in &mut data[start..start + cols] {
+            *v = 0.0;
+        }
+        let new = Tensor::from_vec(data, (rows, cols), &self.device)?;
+        self.replace_weight(tensor, new)?;
+        Ok(saved)
+    }
+
+    fn restore_neuron(&mut self, tensor: &str, row: usize, values: &[f32]) -> Result<()> {
+        let w = self.weight_tensor(tensor)?.clone();
+        let (rows, cols) = w.dims2()?;
+        if values.len() != cols {
+            return Err(KalwsError::msg("neuron restore length mismatch"));
+        }
+        let mut data = w.flatten_all()?.to_vec1::<f32>()?;
+        let start = row * cols;
+        data[start..start + cols].copy_from_slice(values);
+        let new = Tensor::from_vec(data, (rows, cols), &self.device)?;
+        self.replace_weight(tensor, new)
+    }
+
+    fn scored_tensors(&self) -> Vec<String> {
+        let mut names = Vec::new();
+        for layer in &self.layers {
+            for lin in [
+                &layer.q,
+                &layer.k,
+                &layer.v,
+                &layer.o,
+                &layer.gate,
+                &layer.up,
+                &layer.down,
+            ] {
+                names.push(lin.name.clone());
+            }
+        }
+        names.push("lm_head.weight".into());
+        names
+    }
+
+    fn tensor_shape(&self, tensor: &str) -> Result<(usize, usize)> {
+        Ok(self.weight_tensor(tensor)?.dims2()?)
+    }
+
+    fn tensor_f32(&self, tensor: &str) -> Result<Vec<f32>> {
+        Ok(self
+            .weight_tensor(tensor)?
+            .flatten_all()?
+            .to_vec1::<f32>()?)
+    }
+
+    fn device(&self) -> &candle_core::Device {
+        &self.device
+    }
+
+    fn vocab_size(&self) -> usize {
+        self.cfg.vocab_size
+    }
+}

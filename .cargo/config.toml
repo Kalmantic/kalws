@@ -1,0 +1,8 @@
+# This VM's default cc is clang, and rust-lld cannot see libstdc++.
+# Use gcc so native crates (tokenizers, ring) link cleanly.
+[build]
+rustflags = ["-C", "linker=gcc", "-C", "link-arg=-fuse-ld=bfd"]
+
+[env]
+CC = "gcc"
+CXX = "g++"

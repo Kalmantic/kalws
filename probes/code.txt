@@ -1,0 +1,4 @@
+Write a Python function that returns the nth Fibonacci number.
+What does this Rust snippet do: let xs: Vec<_> = (0..5).map(|x| x * x).collect();
+Explain the difference between a stack and a queue.
+Write a SQL query that counts rows in a table named events.
