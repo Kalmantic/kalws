@@ -18,6 +18,7 @@ pub mod parse;
 pub mod patch;
 pub mod proposal;
 mod scalar;
+pub mod shards;
 pub mod tools;
 pub mod vectors;
 
@@ -86,7 +87,13 @@ pub fn run_surge(args: SurgeArgs) -> Result<()> {
         .ok_or_else(|| KalwsError::msg("surge needs --goal, --patch, or --from-map"))?;
     let patch = manifest::LoadedPatch::read(&patch_path)?;
     let out = args.output.unwrap_or_else(|| {
-        if args.revert {
+        if shards::is_sharded(&dir) {
+            if args.revert {
+                dir.join("reverted")
+            } else {
+                dir.join("patched")
+            }
+        } else if args.revert {
             dir.join("model.reverted.safetensors")
         } else {
             dir.join("model.patched.safetensors")

@@ -181,4 +181,16 @@ pub enum Command {
         #[arg(long)]
         reference_crash_site: Option<String>,
     },
+    /// Dump last-token logits for the HF transformers cross-check.
+    DumpLogits {
+        #[arg(long)]
+        model: String,
+        /// Prompt text. Repeat the flag for more prompts.
+        #[arg(long = "prompt")]
+        prompts: Vec<String>,
+        #[arg(long)]
+        output: PathBuf,
+        #[arg(long, default_value_t = false)]
+        metal: bool,
+    },
 }

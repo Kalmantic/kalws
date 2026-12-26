@@ -5,6 +5,7 @@ pub mod check;
 pub mod cyber;
 pub mod cli;
 pub mod compare;
+pub mod dump_logits;
 pub mod editor;
 pub mod error;
 pub mod eval;

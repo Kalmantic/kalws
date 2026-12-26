@@ -37,10 +37,42 @@ pub fn revert_loaded(model_dir: &Path, patch: &LoadedPatch, out_file: &Path) -> 
 }
 
 fn edit_file(model_dir: &Path, patch: &LoadedPatch, out_file: &Path, dir: Direction) -> Result<()> {
+    if super::shards::is_sharded(model_dir) {
+        return edit_sharded(model_dir, patch, out_file, dir);
+    }
     let path = model_dir.join("model.safetensors");
     // Copy the checkpoint bytes so the header, metadata, and tensor layout stay intact.
     let mut bytes = std::fs::read(&path)?;
-    let planned = plan_edits(&bytes, patch, &dir)?;
+    apply_planned(&mut bytes, patch, &dir, false)?;
+    std::fs::write(out_file, bytes)?;
+    Ok(())
+}
+
+fn edit_sharded(model_dir: &Path, patch: &LoadedPatch, out: &Path, dir: Direction) -> Result<()> {
+    // Sharded HF checkpoints keep original shard names so revert stays bit-exact.
+    let dest_dir = if out.extension().and_then(|s| s.to_str()) == Some("safetensors") {
+        return Err(KalwsError::msg(
+            "sharded checkpoints need --output as a directory, not a .safetensors file",
+        ));
+    } else {
+        out
+    };
+    super::shards::copy_shards(model_dir, dest_dir)?;
+    for path in crate::hub::safetensors_paths(dest_dir)? {
+        let mut bytes = std::fs::read(&path)?;
+        apply_planned(&mut bytes, patch, &dir, true)?;
+        std::fs::write(&path, bytes)?;
+    }
+    Ok(())
+}
+
+fn apply_planned(
+    bytes: &mut [u8],
+    patch: &LoadedPatch,
+    dir: &Direction,
+    skip_missing: bool,
+) -> Result<()> {
+    let planned = plan_edits(bytes, patch, dir, skip_missing)?;
     for edit in planned {
         if edit.indices.len() != edit.values.len() {
             return Err(KalwsError::msg(format!(
@@ -64,7 +96,6 @@ fn edit_file(model_dir: &Path, patch: &LoadedPatch, out_file: &Path, dir: Direct
             )));
         }
     }
-    std::fs::write(out_file, bytes)?;
     Ok(())
 }
 
@@ -78,7 +109,12 @@ struct PlannedEdit {
     expect_after: String,
 }
 
-fn plan_edits(bytes: &[u8], patch: &LoadedPatch, dir: &Direction) -> Result<Vec<PlannedEdit>> {
+fn plan_edits(
+    bytes: &[u8],
+    patch: &LoadedPatch,
+    dir: &Direction,
+    skip_missing: bool,
+) -> Result<Vec<PlannedEdit>> {
     let st = safetensors::SafeTensors::deserialize(bytes)
         .map_err(|e| KalwsError::msg(format!("safetensors: {e}")))?;
     let mut planned = Vec::new();
@@ -99,9 +135,19 @@ fn plan_edits(bytes: &[u8], patch: &LoadedPatch, dir: &Direction) -> Result<Vec<
                 "low-rank/rank1 patch is missing stored changed indices",
             ));
         }
-        let view = st
-            .tensor(&delta.name)
-            .map_err(|e| KalwsError::msg(format!("patch tensor missing: {}: {e}", delta.name)))?;
+        let view = match st.tensor(&delta.name) {
+            Ok(view) => view,
+            Err(e) if skip_missing => {
+                let _ = e;
+                continue;
+            }
+            Err(e) => {
+                return Err(KalwsError::msg(format!(
+                    "patch tensor missing: {}: {e}",
+                    delta.name
+                )));
+            }
+        };
         let current_sha = sha256_bytes(view.data());
         // Revert from the unpatched base is a no-op for this tensor.
         if matches!(dir, Direction::Revert) && current_sha == meta.base_sha256 {

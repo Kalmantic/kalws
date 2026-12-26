@@ -17,8 +17,8 @@ use crate::error::Result;
 use crate::eval::{load_tokenizer, read_lines};
 use crate::hash::sha256_model_dir;
 use crate::hub::resolve_model;
-use crate::model::qwen2::Qwen2Model;
 use crate::model::select_device;
+use crate::model::load_causal_lm;
 
 /// Arguments for the scan subcommand.
 pub struct ScanArgs {
@@ -43,7 +43,7 @@ pub fn run_scan(args: ScanArgs) -> Result<PathBuf> {
     let dir = resolve_model(&args.model)?;
     let device = select_device(args.metal)?;
     eprintln!("loading {} on {:?}", dir.display(), device);
-    let mut model = Qwen2Model::load(&dir, device)?;
+    let mut model = load_causal_lm(&dir, device)?;
     let model_hash = sha256_model_dir(&dir)?;
 
     eprintln!("PeakWeights scoring (top-{})", args.top_k);

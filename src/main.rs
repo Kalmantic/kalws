@@ -168,6 +168,23 @@ fn real_main() -> kalws::error::Result<()> {
                 reference_crash_site,
             })?;
         }
+        Command::DumpLogits {
+            model,
+            prompts,
+            output,
+            metal,
+        } => {
+            let prompts = if prompts.is_empty() {
+                vec![
+                    "The capital of France is".into(),
+                    "def add(a, b):".into(),
+                    "memcpy overflow in parse_header".into(),
+                ]
+            } else {
+                prompts
+            };
+            kalws::dump_logits::dump_logits(&model, &prompts, &output, metal)?;
+        }
     }
     Ok(())
 }

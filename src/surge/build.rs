@@ -1,10 +1,7 @@
 //! Build a patch directory from sparse edits or a low-rank update.
 
 use std::collections::BTreeMap;
-use std::fs::File;
 use std::path::Path;
-
-use memmap2::Mmap;
 
 use super::lowrank::apply_lowrank;
 use super::manifest::{DeltaFile, DeltaTensor, LoadedPatch, Manifest, ManifestTensor};
@@ -26,12 +23,12 @@ pub fn make_sparse_dir(
             .or_default()
             .push((*row, *col, *value));
     }
-    let (st_bytes, _) = mmap_model(model_dir)?;
-    let st = safetensors::SafeTensors::deserialize(&st_bytes)
-        .map_err(|e| KalwsError::msg(format!("safetensors: {e}")))?;
     let mut tensors = Vec::new();
     let mut deltas = Vec::new();
     for (name, items) in grouped {
+        let st_bytes = super::shards::shard_bytes_for(model_dir, &name)?;
+        let st = safetensors::SafeTensors::deserialize(&st_bytes)
+            .map_err(|e| KalwsError::msg(format!("safetensors: {e}")))?;
         let view = st
             .tensor(&name)
             .map_err(|e| KalwsError::msg(format!("{name}: {e}")))?;
@@ -53,7 +50,7 @@ pub fn make_lowrank_dir(
     base_model_sha256: String,
     edit: &LowRankEdit,
 ) -> Result<LoadedPatch> {
-    let (st_bytes, _) = mmap_model(model_dir)?;
+    let st_bytes = super::shards::shard_bytes_for(model_dir, &edit.tensor)?;
     let st = safetensors::SafeTensors::deserialize(&st_bytes)
         .map_err(|e| KalwsError::msg(format!("safetensors: {e}")))?;
     let view = st
@@ -93,9 +90,6 @@ pub fn make_rank1_dir(
     if edits.is_empty() {
         return Err(KalwsError::msg("rank1 patch needs at least one edit"));
     }
-    let (st_bytes, _) = mmap_model(model_dir)?;
-    let st = safetensors::SafeTensors::deserialize(&st_bytes)
-        .map_err(|e| KalwsError::msg(format!("safetensors: {e}")))?;
     let mut by_tensor: BTreeMap<String, Vec<&Rank1Edit>> = BTreeMap::new();
     for edit in edits {
         by_tensor.entry(edit.tensor.clone()).or_default().push(edit);
@@ -103,6 +97,9 @@ pub fn make_rank1_dir(
     let mut tensors = Vec::new();
     let mut deltas = Vec::new();
     for (name, group) in by_tensor {
+        let st_bytes = super::shards::shard_bytes_for(model_dir, &name)?;
+        let st = safetensors::SafeTensors::deserialize(&st_bytes)
+            .map_err(|e| KalwsError::msg(format!("safetensors: {e}")))?;
         let view = st
             .tensor(&name)
             .map_err(|e| KalwsError::msg(format!("{name}: {e}")))?;
@@ -149,12 +146,6 @@ fn pack(base: String, tensors: Vec<ManifestTensor>, deltas: Vec<DeltaTensor>) ->
         },
         delta: DeltaFile { tensors: deltas },
     }
-}
-
-fn mmap_model(model_dir: &Path) -> Result<(Vec<u8>, ())> {
-    let file = File::open(model_dir.join("model.safetensors"))?;
-    let mmap = unsafe { Mmap::map(&file)? };
-    Ok((mmap.to_vec(), ()))
 }
 
 fn tensor_f32(dtype: safetensors::Dtype, data: &[u8], shape: &[usize]) -> Result<Vec<f32>> {

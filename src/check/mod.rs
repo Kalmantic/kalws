@@ -10,8 +10,8 @@ use std::path::{Path, PathBuf};
 use crate::error::Result;
 use crate::eval::{load_tokenizer, score_text_nlls};
 use crate::hub::resolve_model;
-use crate::model::qwen2::Qwen2Model;
 use crate::model::select_device;
+use crate::model::{load_causal_lm, CausalLm};
 use crate::surge::edit::apply_loaded;
 use crate::surge::manifest::LoadedPatch;
 use crate::tasks::{load_task_dir, TaskItem};
@@ -46,7 +46,7 @@ pub fn run_check(args: CheckArgs) -> Result<()> {
     let tokenizer = load_tokenizer(&dir)?;
     let patch = LoadedPatch::read(&args.patch)?;
 
-    let mut base = Qwen2Model::load(&dir, device.clone())?;
+    let mut base = load_causal_lm(&dir, device.clone())?;
     let baseline_dev = score_split(
         &mut base,
         &dir,
@@ -72,8 +72,13 @@ pub fn run_check(args: CheckArgs) -> Result<()> {
 
     let tmp = tempfile_dir()?;
     copy_sidecar(&dir, &tmp)?;
-    apply_loaded(&dir, &patch, &tmp.join("model.safetensors"))?;
-    let mut edited = Qwen2Model::load(&tmp, device.clone())?;
+    let patched_out = if crate::surge::shards::is_sharded(&dir) {
+        tmp.clone()
+    } else {
+        tmp.join("model.safetensors")
+    };
+    apply_loaded(&dir, &patch, &patched_out)?;
+    let mut edited = load_causal_lm(&tmp, device.clone())?;
     let patched_dev = score_split(
         &mut edited,
         &dir,
@@ -159,7 +164,7 @@ struct Scored {
 }
 
 fn score_split(
-    model: &mut Qwen2Model,
+    model: &mut dyn CausalLm,
     model_dir: &Path,
     tokenizer: &tokenizers::Tokenizer,
     text: &str,
@@ -175,7 +180,7 @@ fn score_split(
 }
 
 fn score_items(
-    model: &mut Qwen2Model,
+    model: &mut dyn CausalLm,
     model_dir: &Path,
     items: &[TaskItem],
     max_tokens: usize,

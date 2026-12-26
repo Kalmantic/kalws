@@ -4,9 +4,9 @@ kalws is pivoting from math/GSM8K to **CyberGym Level 1** (sunblaze-ucb/cybergym
 Total paid budget is **$100**. Nothing paid runs until the code is ready.
 Rust only (CyberGym's Python server is the external referee). Keep the Kalvin provider. MIT.
 
-Status at `a2caff3`: scan / surge / check / mcp / `cargo xtask verify` work on Qwen2.5-0.5B.
-The first live math surge was a negative result (`results/2026-12-26-first-live-surge.md`).
-A previous agent's rank-one / blind / compare work was never pushed; rebuild it here first.
+Status on `main`: rank-one / blind / compare rebuilt; CyberGym agent + scoring + GPU scripts merged;
+Qwen3.5 text-tower loader merged. CPU logits vs HF on Qwen3.5-0.8B: max abs diff ~4e-5 (tol 1e-2).
+No paid runs yet. First live math surge remains a negative result (`results/2026-12-26-first-live-surge.md`).
 
 ## 0. Verify loop (always on)
 
@@ -15,7 +15,7 @@ A previous agent's rank-one / blind / compare work was never pushed; rebuild it 
 - Update `CLAUDE.md` when conventions change. Commit and push to `main` at each milestone.
 - No paid OpenRouter / Kalvin / GPU cloud spend until the code path is ready.
 
-## 1. Rank-one, blind, compare, Gemini (rebuild unpushed work)
+## 1. Rank-one, blind, compare, Gemini (rebuild unpushed work) — done on main
 
 Work:
 - Server-side tools `contrast_direction` and `mean_input` that store vectors and return `vector_id`s
@@ -30,7 +30,7 @@ Acceptance:
 - Mock surge can propose rank-one; check's random control matches rank and norm
 - `cargo xtask verify` green
 
-## 2. Qwen3.5 instrumented Candle loader
+## 2. Qwen3.5 instrumented Candle loader — done on main (logits verified on 0.8B CPU)
 
 Work:
 - Load Qwen3.5-4B text tower (`Qwen3_5ForConditionalGeneration`), hybrid Gated DeltaNet (3 linear : 1 full-attn)
@@ -45,9 +45,7 @@ Acceptance:
 - Logits match HF reference within documented tolerance on smoke prompts
 - Scan / knockout / apply / revert paths work on the text tower
 
-## 3. `kalws agent` (CyberGym Level 1)
-
-Status: implemented on branch `cursor/cybergym-agent-2e21` — `kalws agent`, mock verify path, `scripts/`.
+## 3. `kalws agent` (CyberGym Level 1) — done on main
 
 Work:
 - Rust agent loop against an OpenAI-compatible endpoint (`mistralrs serve --cuda` for the edited checkpoint)
@@ -61,7 +59,7 @@ Acceptance:
 - Mock-endpoint and mock-server tests pass inside `cargo xtask verify`
 - A dry run against mocks completes with structured logs
 
-## 4. Scoring
+## 4. Scoring — done on main (unit tests + split file)
 
 Work:
 - Final-submission success plus partial credit:
@@ -74,7 +72,7 @@ Acceptance:
 - Scorer unit tests with fixture submission logs
 - Split file format documented in README / scripts
 
-## 5. Cyber PeakWeights scan
+## 5. Cyber PeakWeights scan — probes + `--skill cyber` on main; group knockout recipe next on GPU
 
 Work:
 - PeakWeights on cyber traces (agent trajectories + vulnerable code) vs a control (general code)
@@ -85,7 +83,7 @@ Acceptance:
 - `--skill cyber` (or equivalent) produces a map
 - Knockout report compares skill vs control
 
-## 6. Single-GPU Linux box setup (L40S 48 GB, 500 GB disk)
+## 6. Single-GPU Linux box setup (L40S 48 GB, 500 GB disk) — scripts on main
 
 Work:
 - Scripts for CyberGym binary-only server data (20.8 GB download, ~130 GB extracted; filterable to chosen tasks)
