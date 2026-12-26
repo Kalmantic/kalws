@@ -6,14 +6,17 @@ use candle_core::{DType, Device, Tensor};
 
 use crate::error::{KalwsError, Result};
 
-/// Max |activation| of each input feature, keyed by tensor name.
+/// Max |activation| and running mean of each input feature, keyed by tensor name.
 #[derive(Default, Debug, Clone)]
 pub struct ActivationCapture {
     pub max_abs: HashMap<String, Vec<f32>>,
+    /// Sum of signed activations per feature. Divide by `token_count` for a mean.
+    pub sum: HashMap<String, Vec<f32>>,
+    pub token_count: HashMap<String, usize>,
 }
 
 impl ActivationCapture {
-    /// Fold one linear (or lm_head) input into the running max.
+    /// Fold one linear (or lm_head) input into the running max and mean.
     /// `input` is `[seq, in_features]` or `[batch, seq, in_features]`.
     pub fn observe(&mut self, name: &str, input: &Tensor) -> Result<()> {
         let flat = input.to_dtype(DType::F32)?.flatten_all()?;
@@ -32,7 +35,11 @@ impl ActivationCapture {
             .max_abs
             .entry(name.to_string())
             .or_insert_with(|| vec![0.0; in_features]);
-        if slot.len() != in_features {
+        let sum = self
+            .sum
+            .entry(name.to_string())
+            .or_insert_with(|| vec![0.0; in_features]);
+        if slot.len() != in_features || sum.len() != in_features {
             return Err(KalwsError::msg(format!(
                 "activation width changed for {name}: {} vs {in_features}",
                 slot.len()
@@ -40,13 +47,26 @@ impl ActivationCapture {
         }
         for r in 0..rows {
             for c in 0..in_features {
-                let v = data[r * in_features + c].abs();
+                let raw = data[r * in_features + c];
+                let v = raw.abs();
                 if v > slot[c] {
                     slot[c] = v;
                 }
+                sum[c] += raw;
             }
         }
+        *self.token_count.entry(name.to_string()).or_insert(0) += rows;
         Ok(())
+    }
+
+    /// Mean signed activation for `name`, or None when that tensor was never seen.
+    pub fn mean(&self, name: &str) -> Option<Vec<f32>> {
+        let sum = self.sum.get(name)?;
+        let n = *self.token_count.get(name)? as f32;
+        if n <= 0.0 {
+            return None;
+        }
+        Some(sum.iter().map(|v| v / n).collect())
     }
 }
 

@@ -5,7 +5,9 @@ Conventions for agents working on kalws.
 ## What this repo is
 
 Pure Rust CLI. Scan finds PeakWeights. Surge edits them. Check verifies the edit.
-No Python in the tool or in repo automation.
+Target domain is CyberGym Level 1 (not math). No Python in the tool; a Python
+test-only script under `xtask/` for logits, and CyberGym's own Python server as
+the external referee, are allowed.
 
 ## Commands
 
@@ -31,10 +33,14 @@ Run verify before every push. Set `KALWS_MODEL` if the checkpoint is not at `/ag
 
 ## Model and eval
 
-- Candle 0.11.1 has no Qwen3.5. Use Qwen2.5-0.5B.
-- Default check text is `eval/pride_dev.txt` and `eval/pride_heldout.txt`.
+- Candle 0.11.1 has no published Qwen3.5. Keep the local instrumented loader (Qwen2.5 now; Qwen3.5 text tower next).
+- Default check text is `eval/pride_dev.txt` and `eval/pride_heldout.txt` until cyber evals land.
+- Surge `--blind` hides the scan map, PeakWeights tools, and `list_protected`.
+- Prefer `propose_rank1` with `mean_input` / `contrast_direction` vector ids over raw low-rank arrays.
+- `kalws compare` summarizes guided vs blind traces + check JSON (held-out deltas, iters/$ to best, tokens).
 - Do not reuse old 95-token PPL numbers. Measure again and report only that run.
 - Do not commit model weights, `*.safetensors`, or generated maps and patches.
+- Nothing paid (OpenRouter / Kalvin / GPU cloud) until the CyberGym path is ready. Cap $100.
 
 ## Code rules
 
@@ -58,3 +64,5 @@ Run verify before every push. Set `KALWS_MODEL` if the checkpoint is not at `/ag
 - Surge goal is mean answer-token log-prob, not accuracy on a handful of items.
 - An empty patch is `noop`, not `accept`.
 - A hosted Kalvin chat URL was not confirmed. Require `KALVIN_BASE_URL`.
+- Rank-one patches store scales baked into U with `form=rank1`; apply/revert still use changed indices.
+- Gemini via OpenRouter uses OpenAI-shaped `tool_calls`; see `tests/gemini_tool_call.rs`.

@@ -10,6 +10,7 @@ use super::memory::{apply_proposal, restore, snapshot, validate_proposal};
 use super::mock::mock_proposal;
 use super::proposal::Proposal;
 use super::tools::ToolCtx;
+use super::vectors::VectorStore;
 use crate::editor::EditorProvider;
 use crate::error::Result;
 use crate::model::CausalLm;
@@ -68,27 +69,43 @@ pub struct NextIn<'a> {
     pub provider: &'a dyn EditorProvider,
     pub iter: usize,
     pub history: &'a [String],
+    pub vectors: &'a mut VectorStore,
 }
 
 pub fn next_proposal(model: &mut dyn CausalLm, input: NextIn<'_>) -> Result<NextOut> {
     if input.mock {
         return Ok(NextOut {
-            proposal: mock_proposal(model, input.args.map.as_deref(), input.guard, input.iter)?,
+            proposal: mock_proposal(
+                model,
+                input.args.map.as_deref(),
+                input.guard,
+                input.iter,
+                input.args.blind,
+            )?,
             usage: Usage::default(),
             editor_log: Vec::new(),
         });
     }
-    let ctx = ToolCtx {
+    let control: Vec<String> = Vec::new();
+    let mut ctx = ToolCtx {
         model_dir: &input.args.model_dir,
-        map_path: input.args.map.as_deref(),
+        // Blind mode refuses to hand the scan map to the editor.
+        map_path: if input.args.blind {
+            None
+        } else {
+            input.args.map.as_deref()
+        },
         probes: &input.spec.probes,
+        control_probes: &control,
         spec: input.spec,
         protect: input.guard,
+        vectors: input.vectors,
+        blind: input.args.blind,
     };
     let mut usage = Usage::default();
     let (proposal, editor_log) = live_proposal(
         model,
-        &ctx,
+        &mut ctx,
         &input.args.editor_model,
         &input.args.goal,
         input.provider,

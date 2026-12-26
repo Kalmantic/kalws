@@ -107,6 +107,7 @@ fn tool_surge(args: &Value) -> Result<String> {
         trace: opt_path(args, "trace"),
         max_eval_tokens: args["max_eval_tokens"].as_u64().unwrap_or(128) as usize,
         max_dev_items: args["max_dev_items"].as_u64().unwrap_or(32) as usize,
+        blind: args["blind"].as_bool().unwrap_or(false),
         metal: false,
     })?;
     Ok(json!({ "output": output }).to_string())

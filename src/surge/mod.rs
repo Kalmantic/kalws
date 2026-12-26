@@ -14,11 +14,12 @@ pub mod lowrank;
 pub mod manifest;
 pub mod memory;
 mod mock;
-mod parse;
+pub mod parse;
 pub mod patch;
 pub mod proposal;
 mod scalar;
-mod tools;
+pub mod tools;
+pub mod vectors;
 
 use std::path::PathBuf;
 
@@ -45,6 +46,8 @@ pub struct SurgeArgs {
     pub trace: Option<PathBuf>,
     pub max_eval_tokens: usize,
     pub max_dev_items: usize,
+    /// Hide the scan map, PeakWeights tools, and list_protected from the editor.
+    pub blind: bool,
     pub metal: bool,
 }
 
@@ -69,6 +72,7 @@ pub fn run_surge(args: SurgeArgs) -> Result<()> {
             output: args.output.unwrap_or_else(|| PathBuf::from("kalws-patch")),
             max_eval_tokens: args.max_eval_tokens,
             max_dev_items: args.max_dev_items,
+            blind: args.blind,
             metal: args.metal,
         });
     }

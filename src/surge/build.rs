@@ -8,7 +8,7 @@ use memmap2::Mmap;
 
 use super::lowrank::apply_lowrank;
 use super::manifest::{DeltaFile, DeltaTensor, LoadedPatch, Manifest, ManifestTensor};
-use super::proposal::LowRankEdit;
+use super::proposal::{LowRankEdit, Rank1Edit};
 use super::scalar::{read_scalar, write_scalar};
 use crate::error::{KalwsError, Result};
 use crate::hash::sha256_bytes;
@@ -80,6 +80,63 @@ pub fn make_lowrank_dir(
     delta.u = edit.u.clone();
     delta.v = edit.v.clone();
     Ok(pack(base_model_sha256, vec![manifest], vec![delta]))
+}
+
+/// One or more rank-one edits. Same tensor may appear more than once; edits apply in order.
+/// Factors are stored with scales baked into U so the matched random control can
+/// reuse the low-rank path with the same rank and Frobenius norm.
+pub fn make_rank1_dir(
+    model_dir: &Path,
+    base_model_sha256: String,
+    edits: &[Rank1Edit],
+) -> Result<LoadedPatch> {
+    if edits.is_empty() {
+        return Err(KalwsError::msg("rank1 patch needs at least one edit"));
+    }
+    let (st_bytes, _) = mmap_model(model_dir)?;
+    let st = safetensors::SafeTensors::deserialize(&st_bytes)
+        .map_err(|e| KalwsError::msg(format!("safetensors: {e}")))?;
+    let mut by_tensor: BTreeMap<String, Vec<&Rank1Edit>> = BTreeMap::new();
+    for edit in edits {
+        by_tensor.entry(edit.tensor.clone()).or_default().push(edit);
+    }
+    let mut tensors = Vec::new();
+    let mut deltas = Vec::new();
+    for (name, group) in by_tensor {
+        let view = st
+            .tensor(&name)
+            .map_err(|e| KalwsError::msg(format!("{name}: {e}")))?;
+        let shape = view.shape().to_vec();
+        if shape.len() != 2 {
+            return Err(KalwsError::msg("rank1 patch expects 2-D weights"));
+        }
+        let rows = shape[0];
+        let cols = shape[1];
+        let mut target = tensor_f32(view.dtype(), view.data(), &shape)?;
+        for edit in &group {
+            apply_lowrank(&mut target, rows, cols, 1, edit.scale, &edit.u, &edit.v)?;
+        }
+        let rank = group.len();
+        let mut u_mat = vec![0.0f32; rows * rank];
+        let mut v_mat = vec![0.0f32; cols * rank];
+        for (r, edit) in group.iter().enumerate() {
+            for i in 0..rows {
+                u_mat[i * rank + r] = edit.scale * edit.u.get(i).copied().unwrap_or(0.0);
+            }
+            for j in 0..cols {
+                v_mat[j * rank + r] = edit.v.get(j).copied().unwrap_or(0.0);
+            }
+        }
+        let (mut manifest, mut delta) = diff_tensor(&name, "rank1", Some(rank), view, &target)?;
+        manifest.rank = Some(rank);
+        delta.rank = Some(rank);
+        delta.scale = Some(1.0);
+        delta.u = u_mat;
+        delta.v = v_mat;
+        tensors.push(manifest);
+        deltas.push(delta);
+    }
+    Ok(pack(base_model_sha256, tensors, deltas))
 }
 
 fn pack(base: String, tensors: Vec<ManifestTensor>, deltas: Vec<DeltaTensor>) -> LoadedPatch {

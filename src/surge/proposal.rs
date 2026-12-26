@@ -1,4 +1,4 @@
-//! One editor proposal: a sparse delta or a rank-r update.
+//! One editor proposal: sparse, low-rank, or rank-one via vector ids.
 
 use serde::{Deserialize, Serialize};
 
@@ -22,6 +22,15 @@ pub struct LowRankEdit {
     pub v: Vec<f32>,
 }
 
+/// One rank-one edit. `u` has `rows` entries, `v` has `cols` entries.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Rank1Edit {
+    pub tensor: String,
+    pub scale: f32,
+    pub u: Vec<f32>,
+    pub v: Vec<f32>,
+}
+
 /// What the editor asked to try this iteration.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "kind")]
@@ -30,6 +39,9 @@ pub enum Proposal {
     Sparse { edits: Vec<SparseEdit> },
     #[serde(rename = "lowrank")]
     LowRank { edit: LowRankEdit },
+    /// One or more rank-one updates. Applied in order on the live model.
+    #[serde(rename = "rank1")]
+    Rank1 { edits: Vec<Rank1Edit> },
     #[serde(rename = "stop")]
     Stop,
 }

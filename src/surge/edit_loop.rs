@@ -11,6 +11,7 @@ use super::edit_step::{next_proposal, try_proposal, NextIn};
 use super::goal::{score_goal, GoalSpec};
 use super::guard::load_protect;
 use super::proposal::Proposal;
+use super::vectors::VectorStore;
 use crate::editor::provider_from_name;
 use crate::error::Result;
 use crate::hash::sha256_model_dir;
@@ -31,6 +32,7 @@ pub struct LoopArgs {
     pub max_usd: f64,
     pub protect_top: usize,
     pub mock_editor: bool,
+    pub blind: bool,
     pub trace: PathBuf,
     pub output: PathBuf,
     pub max_eval_tokens: usize,
@@ -47,6 +49,7 @@ pub fn run_loop(args: LoopArgs) -> Result<()> {
         args.max_eval_tokens,
         args.max_dev_items,
     )?;
+    // Blind mode still freezes protect-top weights; it just hides the map tools.
     let guard = load_protect(
         &mut model,
         &args.model_dir,
@@ -61,7 +64,11 @@ pub fn run_loop(args: LoopArgs) -> Result<()> {
             provider.name()
         );
     }
+    if args.blind {
+        eprintln!("surge --blind: scan map and PeakWeights tools are hidden");
+    }
     let mut usage = Usage::default();
+    let mut vectors = VectorStore::default();
     let mut current = score_goal(&mut model, &args.model_dir, &spec)?;
     eprintln!("baseline {}", current.detail);
     let mut accepted = Vec::new();
@@ -87,6 +94,7 @@ pub fn run_loop(args: LoopArgs) -> Result<()> {
                 provider: provider.as_ref(),
                 iter,
                 history: &history,
+                vectors: &mut vectors,
             },
         )?;
         usage.prompt_tokens += next.usage.prompt_tokens;

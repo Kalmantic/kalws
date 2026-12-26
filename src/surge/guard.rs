@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use super::proposal::{LowRankEdit, Proposal, SparseEdit};
+use super::proposal::{LowRankEdit, Proposal, Rank1Edit, SparseEdit};
 use crate::error::Result;
 use crate::model::CausalLm;
 use crate::scan::map::KwsMap;
@@ -78,6 +78,14 @@ pub fn proposal_hit(
         Proposal::Stop => Ok(None),
         Proposal::Sparse { edits } => Ok(edits.iter().find_map(|e| sparse_hit(e, guard))),
         Proposal::LowRank { edit } => lowrank_hit(model, edit, guard),
+        Proposal::Rank1 { edits } => {
+            for edit in edits {
+                if let Some(hit) = rank1_hit(model, edit, guard)? {
+                    return Ok(Some(hit));
+                }
+            }
+            Ok(None)
+        }
     }
 }
 
@@ -110,4 +118,23 @@ fn lowrank_hit(
         }
     }
     Ok(None)
+}
+
+fn rank1_hit(
+    model: &dyn CausalLm,
+    edit: &Rank1Edit,
+    guard: &ProtectSet,
+) -> Result<Option<(String, usize, usize)>> {
+    // Rank-one is low-rank with rank=1.
+    lowrank_hit(
+        model,
+        &LowRankEdit {
+            tensor: edit.tensor.clone(),
+            rank: 1,
+            scale: edit.scale,
+            u: edit.u.clone(),
+            v: edit.v.clone(),
+        },
+        guard,
+    )
 }

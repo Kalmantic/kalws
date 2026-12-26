@@ -298,12 +298,39 @@ Apply then revert of the zero patch restored the original checkpoint hash:
 - patched `3e3c1d4556afb276f64d6a53aa2643e50fbc5923cb6041386bae04704468a792`
 - reverted `88c142557820ccad55bb59756bfcfcf891de9cc6202816bd346445188a0ed342`
 
+### Rank-one, blind, and compare
+
+Server-side tools `mean_input` and `contrast_direction` return `vector_id`s. The editor
+proposes `propose_rank1` with `{tensor, u_id, v_id, scale}` (multiple edits per call).
+Patches use `form=rank1`; check's matched random control keeps the same rank and Frobenius norm; revert stays bit-exact.
+
+```bash
+# Blind surge: no scan map / PeakWeights tools / list_protected
+kalws surge --model /path/to/model --goal "raise skill" --blind --mock-editor \
+  --max-iters 4 --output /tmp/blind-patch --trace /tmp/blind.jsonl
+
+# Compare guided vs blind traces + check JSON
+kalws compare \
+  --guided-trace /tmp/guided.jsonl --guided-check /tmp/guided-check.json \
+  --blind-trace /tmp/blind.jsonl --blind-check /tmp/blind-check.json \
+  --output /tmp/compare.json
+```
+
+OpenRouter example with Gemini (needs `OPENROUTER_API_KEY`; do not run paid calls until ready):
+
+```bash
+kalws surge --model "$KALWS_MODEL" --goal "raise cyber partial credit" \
+  --editor-provider openrouter --editor-model google/gemini-4-neon \
+  --blind --max-iters 4 --output /tmp/kalws-gemini-patch --trace /tmp/gemini-surge.jsonl
+```
+
 ## What is still open
 
-- Qwen3.5 is not in published Candle 0.11.1, so this tree still loads Qwen2.5-0.5B
+- CyberGym Level 1 agent, scoring, cyber scan, and GPU box setup (see `PLAN.md`)
+- Qwen3.5 is not in published Candle 0.11.1; local instrumented loader is next
 - A hosted Kalvin/KalGateway chat URL was not confirmed; set `KALVIN_BASE_URL`
 - Live editor demos need a provider key; this environment still has no OpenRouter or Kalvin key
-- The live surge edits did not generalize. See `results/2026-12-26-first-live-surge.md`
+- The live math surge edits did not generalize. See `results/2026-12-26-first-live-surge.md`
 - `check --tasks tasks` counts security items in the math held-out set
 - Basis / transform search and a looped-transformer backend are outside scan, surge, and check
 

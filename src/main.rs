@@ -3,6 +3,7 @@
 use clap::Parser;
 use kalws::check::{run_check, CheckArgs};
 use kalws::cli::{Cli, Command};
+use kalws::compare::run_compare;
 use kalws::scan::{run_scan, ScanArgs};
 use kalws::surge::{run_surge, SurgeArgs};
 
@@ -66,6 +67,7 @@ fn real_main() -> kalws::error::Result<()> {
             trace,
             max_eval_tokens,
             max_dev_items,
+            blind,
             metal,
         } => {
             run_surge(SurgeArgs {
@@ -87,8 +89,24 @@ fn real_main() -> kalws::error::Result<()> {
                 trace,
                 max_eval_tokens,
                 max_dev_items,
+                blind,
                 metal,
             })?;
+        }
+        Command::Compare {
+            guided_trace,
+            guided_check,
+            blind_trace,
+            blind_check,
+            output,
+        } => {
+            run_compare(
+                &guided_trace,
+                &guided_check,
+                &blind_trace,
+                &blind_check,
+                output.as_deref(),
+            )?;
         }
         Command::Check {
             model,

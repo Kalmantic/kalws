@@ -88,15 +88,15 @@ fn plan_edits(bytes: &[u8], patch: &LoadedPatch, dir: &Direction) -> Result<Vec<
         .iter()
         .zip(patch.delta.tensors.iter())
     {
-        if delta.form != "sparse" && delta.form != "lowrank" {
+        if delta.form != "sparse" && delta.form != "lowrank" && delta.form != "rank1" {
             return Err(KalwsError::msg(format!(
                 "{}: unknown patch form {}",
                 delta.name, delta.form
             )));
         }
-        if delta.indices.is_empty() && delta.form == "lowrank" {
+        if delta.indices.is_empty() && (delta.form == "lowrank" || delta.form == "rank1") {
             return Err(KalwsError::msg(
-                "low-rank patch is missing stored changed indices",
+                "low-rank/rank1 patch is missing stored changed indices",
             ));
         }
         let view = st

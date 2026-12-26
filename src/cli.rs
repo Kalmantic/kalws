@@ -98,8 +98,28 @@ pub enum Command {
         /// Cap how many dev items each surge iteration scores. 0 means all.
         #[arg(long, default_value_t = 32)]
         max_dev_items: usize,
+        /// Hide the scan map, PeakWeights tools, and list_protected from the editor.
+        #[arg(long, default_value_t = false)]
+        blind: bool,
         #[arg(long, default_value_t = false)]
         metal: bool,
+    },
+    /// Compare guided vs blind surge traces and their check JSON reports.
+    Compare {
+        /// Guided-mode surge JSONL trace.
+        #[arg(long)]
+        guided_trace: PathBuf,
+        /// Guided-mode check JSON.
+        #[arg(long)]
+        guided_check: PathBuf,
+        /// Blind-mode surge JSONL trace.
+        #[arg(long)]
+        blind_trace: PathBuf,
+        /// Blind-mode check JSON.
+        #[arg(long)]
+        blind_check: PathBuf,
+        #[arg(long)]
+        output: Option<PathBuf>,
     },
     /// Held-out eval: baseline vs patched vs matched random control.
     Check {

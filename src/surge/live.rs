@@ -14,18 +14,18 @@ use crate::openrouter::Usage;
 /// Ask the editor model for one proposal, running helper tools as needed.
 pub fn live_proposal(
     model: &mut dyn CausalLm,
-    ctx: &ToolCtx<'_>,
+    ctx: &mut ToolCtx<'_>,
     editor_model: &str,
     goal: &str,
     provider: &dyn EditorProvider,
     usage: &mut Usage,
     history: &[String],
 ) -> Result<(Proposal, Vec<Value>)> {
-    let tools = tool_spec();
+    let tools = tool_spec(ctx.blind);
     let mut messages = vec![
         json!({
             "role": "system",
-            "content": "You edit a small LLM. Use read_scan_map, list_protected, inspect, activations, and quick_eval. Then call propose_sparse or propose_lowrank. Sparse edits are {tensor, row, col, delta} (delta is added to the current weight) or {tensor, row, col, value} (new absolute weight). Low-rank means W = W0 + scale * outer(u, v); u has rows*rank entries and v has cols*rank entries, so prefer small edits. Call list_protected and do not change those PeakWeights. Small, targeted changes are more likely to be accepted than large ones."
+            "content": system_prompt(ctx.blind)
         }),
         json!({
             "role": "user",
@@ -63,7 +63,7 @@ pub fn live_proposal(
                     continue;
                 }
             };
-            let result = match parse_proposal_with(Some(&*model), name, &args) {
+            let result = match parse_proposal_with(Some(&*model), Some(ctx.vectors), name, &args) {
                 Ok(Some(proposal)) => match proposal_hit(model, &proposal, ctx.protect)? {
                     Some((tensor, row, col)) => json!({
                         "error": format!(
@@ -73,7 +73,6 @@ pub fn live_proposal(
                     None => return Ok((proposal, log)),
                 },
                 Ok(None) => dispatch(model, ctx, name, &args)?,
-                // Tell the editor why its proposal was malformed so it can retry.
                 Err(err) => json!({"error": err.to_string()}),
             };
             messages.push(tool_reply(&call, result));
@@ -82,15 +81,25 @@ pub fn live_proposal(
     Ok((Proposal::Stop, log))
 }
 
+fn system_prompt(blind: bool) -> String {
+    if blind {
+        "You edit a small LLM without a PeakWeights map. Use inspect, mean_input, contrast_direction, activations, and quick_eval. Prefer propose_rank1 with vector ids from mean_input / contrast_direction (multiple edits allowed). Sparse edits are {tensor, row, col, delta} or {tensor, row, col, value}. Small, targeted changes are more likely to be accepted.".into()
+    } else {
+        "You edit a small LLM. Use read_scan_map, list_protected, inspect, mean_input, contrast_direction, activations, and quick_eval. Prefer propose_rank1 with vector ids, or propose_sparse / propose_lowrank. Sparse edits are {tensor, row, col, delta} or {tensor, row, col, value}. Call list_protected and do not change those PeakWeights. Small, targeted changes are more likely to be accepted.".into()
+    }
+}
+
 fn user_prompt(goal: &str, history: &[String], ctx: &ToolCtx<'_>) -> String {
     let mut text = format!(
         "Goal: {goal}. Propose one edit that should improve the goal without hurting the guard set."
     );
-    let protected = ctx.protect.listed();
-    if !protected.is_empty() {
-        text.push_str("\nProtected PeakWeights (do not edit):\n");
-        for (tensor, row, col) in protected {
-            text.push_str(&format!("- {tensor}[{row}, {col}]\n"));
+    if !ctx.blind {
+        let protected = ctx.protect.listed();
+        if !protected.is_empty() {
+            text.push_str("\nProtected PeakWeights (do not edit):\n");
+            for (tensor, row, col) in protected {
+                text.push_str(&format!("- {tensor}[{row}, {col}]\n"));
+            }
         }
     }
     if !history.is_empty() {

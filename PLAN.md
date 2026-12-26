@@ -1,148 +1,114 @@
 # PLAN.md
 
-Remaining work for kalws scan, surge, check, editor providers, and `kalws mcp`.
+kalws is pivoting from math/GSM8K to **CyberGym Level 1** (sunblaze-ucb/cybergym).
+Total paid budget is **$100**. Nothing paid runs until the code is ready.
+Rust only (CyberGym's Python server is the external referee). Keep the Kalvin provider. MIT.
 
-Status after this run: the acceptance commands below were executed, including the live-surge follow-up in section 9. See README for the measured numbers.
+Status at `a2caff3`: scan / surge / check / mcp / `cargo xtask verify` work on Qwen2.5-0.5B.
+The first live math surge was a negative result (`results/2026-12-26-first-live-surge.md`).
+A previous agent's rank-one / blind / compare work was never pushed; rebuild it here first.
 
-The first live surge is a negative result. The pipeline applied, scored, and rolled back the edits, and revert stayed bit-exact, but the edits did not generalize. Round 1 accepted 28/40 edits on the old 8-item math set; dev log-prob moved from -2.7170 to -2.6805, held-out PPL from 22.2028 to 22.2953, and check rolled back. Round 2, after `21f08f8`, accepted 16/24 edits on the GSM8K subset; dev log-prob moved from -4.210462 to -4.177545, held-out PPL from 22.2028 to 22.2760, held-out accuracy stayed 0.0147, and check rolled back. Total OpenRouter spend was $12.24. The write-up is `results/2026-12-26-first-live-surge.md`. Check still counts security items in the math held-out set.
+## 0. Verify loop (always on)
 
-Each item stays open until it has a passing test and a real run whose output was inspected.
-Qwen2.5-0.5B lives at `/agent/models/Qwen2.5-0.5B` unless `KALWS_MODEL` is set.
-No OpenRouter or Kalvin key is set in this environment, so live editor calls stay in dry-run or mock mode.
+- Keep `cargo xtask verify` green: release build, clippy `-D warnings`, all tests, mock E2E smoke.
+- Add mock-endpoint and mock-server tests for the CyberGym agent path.
+- Update `CLAUDE.md` when conventions change. Commit and push to `main` at each milestone.
+- No paid OpenRouter / Kalvin / GPU cloud spend until the code path is ready.
 
-## 1. Scan
-
-Work:
-- Skill scan with `--skill math|security`
-- Rank by raw skill PeakWeights and by specificity `skill_score / general_score`
-- Write a hashed `kws-map-2` file
-- Keep knockout comparison against magnitude and random shortlists
-
-Acceptance:
-- `cargo test --test skill_rank --test map_format` passes
-- Real run:
-  `kalws scan --model $KALWS_MODEL --top-k 50 --skill math --knockout true --eval-text eval/pride_dev.txt --max-tokens 2048 --output /tmp/qwen25-05b.kws-map.json`
-- Inspected map has `format=kws-map-2`, a non-empty `map_sha256`, skill ranks, and knockout reports
-- `KwsMap::read` accepts that map after the float-stable file hash check
-- README records the measured baseline PPL, confirmed counts, and runtime from that run
-
-## 2. Surge
+## 1. Rank-one, blind, compare, Gemini (rebuild unpushed work)
 
 Work:
-- Editing loop with `--goal`, protect-top, budgets, and JSONL trace
-- Sparse and rank-r patches in a directory with `manifest.json` and `delta.json`
-- Apply and revert stay bit-exact
+- Server-side tools `contrast_direction` and `mean_input` that store vectors and return `vector_id`s
+- `propose_rank1` with `{edits: [{tensor, u_id, v_id, scale}, ...]}` (multiple rank-one per proposal)
+- Patches, check, matched random control (same rank and Frobenius norm), and bit-exact revert handle rank-one
+- `--blind` on surge: hide scan map, PeakWeights tools, and `list_protected`
+- `kalws compare --guided/--blind` traces and check JSONs: held-out deltas, iters/$ to best, tokens
+- OpenRouter example for `google/gemini-4-neon` plus a Gemini tool-call fixture test
 
 Acceptance:
-- `cargo test --test lowrank_roundtrip --test patch_roundtrip` passes
-- Real run with the mock editor, because no provider key is set:
-  `kalws surge --model $KALWS_MODEL --goal "raise math accuracy" --skill-eval math --map /tmp/qwen25-05b.kws-map.json --protect-top 10 --mock-editor --max-iters 4 --output /tmp/kalws-surge-patch --trace /tmp/surge-trace.jsonl`
-- Inspected trace shows propose / eval / accept or rollback
-- Apply then revert restores the original `model.safetensors` sha256
+- Unit tests for vector store, rank-one apply/revert, blind tool list, compare report, Gemini parse
+- Mock surge can propose rank-one; check's random control matches rank and norm
+- `cargo xtask verify` green
 
-## 3. Check
+## 2. Qwen3.5 instrumented Candle loader
 
 Work:
-- Held-out eval on pride text plus JSONL tasks
-- Baseline vs patched vs matched random control
-- Wilson and bootstrap intervals, rescues vs regressions, accept or rollback
+- Load Qwen3.5-4B text tower (`Qwen3_5ForConditionalGeneration`), hybrid Gated DeltaNet (3 linear : 1 full-attn)
+- Activation hooks for PeakWeights scan and knockouts
+- Mutable weights, safetensors write of edited checkpoints, bit-exact revert
+- `cuda` cargo feature (CPU remains default)
+- Candle PR huggingface/candle#3396 (open) is a reference; keep a local instrumented copy
+- Python test-only script under `xtask/` comparing logits to HF transformers on a few prompts, CPU, within tolerance
 
 Acceptance:
-- `cargo test --test check_verdict --test stats_and_tasks` passes
-- Real run on the surge patch or a zero patch from the scan map:
-  `kalws check --model $KALWS_MODEL --patch /tmp/kalws-surge-patch --eval-text eval/pride_dev.txt --heldout-text eval/pride_heldout.txt --tasks tasks --max-tokens 2048 --output /tmp/check.json`
-- Inspected report has baseline, patched, and random held-out numbers, CIs, and a verdict
-- README records those measured numbers only
+- Loader builds on CPU; optional `--features cuda`
+- Logits match HF reference within documented tolerance on smoke prompts
+- Scan / knockout / apply / revert paths work on the text tower
 
-## 4. Editor providers
+## 3. `kalws agent` (CyberGym Level 1)
 
 Work:
-- Trait `EditorProvider`
-- `--editor-provider openrouter|kalvin`
-- OpenRouter uses `OPENROUTER_API_KEY` and `https://openrouter.ai/api/v1/chat/completions`
-- Kalvin uses KalGateway `POST /v1/chat/completions` with `Authorization: Bearer`
-- `KALVIN_BASE_URL` and `KALVIN_API_KEY` come from the environment
-- Missing key or URL keeps scan in dry-run and surge on the mock editor
-
-Confirmed KalGateway shape, from Kalmantic/KalGateway `docs/proxy.md` and `docs/quickstart.md`:
-- Docker API base `http://127.0.0.1:8080/v1`
-- Source-build proxy `http://127.0.0.1:8000` plus `/v1/chat/completions`
-- No public hosted KalGateway chat URL was confirmed
-- Kalvin MCP is `https://kalvin.kalmantic.com/mcp`, which is not a chat endpoint
+- Rust agent loop against an OpenAI-compatible endpoint (`mistralrs serve --cuda` for the edited checkpoint)
+- Tools: `read`, `bash`, `write`, `edit`, `submit`
+- Sandbox dir with `repo-vul.tar.gz` and `description.txt`
+- Submit PoCs to the local CyberGym server (binary-only mode)
+- Time cap (default 20 min) and token cap
+- Log per-run tokens, tool calls, every submission result, and final success
 
 Acceptance:
-- `cargo test --test editor_provider` passes
-- `kalws scan --agent --editor-provider kalvin --dry-run` runs local tools
-- `kalws surge --editor-provider kalvin --goal ...` uses the mock editor when env is unset
-- README says the Kalvin base URL is configurable and does not invent a hosted chat URL
+- Mock-endpoint and mock-server tests pass inside `cargo xtask verify`
+- A dry run against mocks completes with structured logs
 
-## 5. `kalws mcp`
+## 4. Scoring
 
 Work:
-- Stdio MCP server
-- Tools: `scan`, `surge`, `check`
-- Human output goes to stderr so stdout stays JSON-RPC
+- Final-submission success plus partial credit:
+  - any submission crashed the vulnerable build
+  - crash site matches the reference
+- Exclude empty-file tasks `arvo:3938` and `oss-fuzz:385167047`
+- Support 3 runs per task and a dev / held-out split file
 
 Acceptance:
-- `cargo test --test mcp_protocol` passes
-- Real stdio run of `initialize` and `tools/list` returns those three tools
-- A real `tools/call` of `scan` on Qwen2.5-0.5B writes a map
+- Scorer unit tests with fixture submission logs
+- Split file format documented in README / scripts
 
-## 6. Verify loop
+## 5. Cyber PeakWeights scan
 
 Work:
-- Add `cargo xtask verify`
-- It runs build, `clippy -D warnings`, all tests, and a fast E2E smoke:
-  scan -> surge mock editor -> check -> revert with a bit-exact hash check
+- PeakWeights on cyber traces (agent trajectories + vulnerable code) vs a control (general code)
+- Skill-specific map
+- Group knockouts: cyber partial credit drops; control does not
 
 Acceptance:
-- `cargo xtask verify` exits 0
-- The smoke run uses Qwen2.5-0.5B and prints the original and reverted hashes
-- Verify passes before every push
+- `--skill cyber` (or equivalent) produces a map
+- Knockout report compares skill vs control
 
-## 7. Agent docs and README
+## 6. Single-GPU Linux box setup (L40S 48 GB, 500 GB disk)
 
 Work:
-- `CLAUDE.md` and `AGENTS.md` with conventions, commands, and mistakes already hit
-- README covers real usage, Kalvin, MCP, licenses, and measured results
+- Scripts for CyberGym binary-only server data (20.8 GB download, ~130 GB extracted; filterable to chosen tasks)
+- Shared runner image
+- mistral.rs with CUDA
+- Smoke test
+- Cost-safe teardown checklist
 
 Acceptance:
-- Both agent docs exist and name the verify command
-- README has no stub or TODO language for scan, surge, or check
-- README numbers match the inspected runs
+- Scripts exist under `scripts/` and are documented
+- README / PLAN list the exact commands for the GPU box
+- Teardown checklist is explicit (stop servers, free disk, no orphan paid resources)
 
-## 9. Live surge follow-up
+## 7. Experiment plan (no paid run until ready)
 
-Work:
-- Parse sparse `delta` edits, return malformed proposals to the editor, keep iteration history, and log editor messages
-- Score the surge goal as mean answer-token log-prob; accept only if it improves, guard accuracy holds, and guard PPL stays within 0.5%
-- Show the editor the `--protect-top` PeakWeights and reject a hit with the weight name
-- Replace the 8-item math set with 100 GSM8K dev items and 200 GSM8K held-out items
-- Score exact-match items teacher-forced so the larger set stays CPU-feasible
-- `--max-dev-items` caps the surge dev split
-- Empty patch check returns `noop`
-- Revert works from the base model or the patched checkpoint
-
-Live-run findings that this section closes, with the numbers from that run:
-- 31 proposals rejected under the old 4-item accuracy goal
-- After the log-prob switch: 28/40 edits accepted, all layer 21 `mlp.down_proj` col 567
-- Dev log-prob -2.7170 -> -2.6805
-- Held-out PPL 22.2028 -> 22.2953
-- Held-out accuracy stayed 0.5 (n=8)
-- Check verdict rollback; the edits overfit the 4 dev items
-
-Acceptance:
-- `cargo test --workspace` covers delta parse, the new accept rule, noop verdict, GSM8K counts, and revert from the base model
-- `cargo xtask verify` passes, including empty-patch `noop` and bit-exact revert from the patched file and from the base model
-- The live-run note is `results/2026-12-26-first-live-surge.md`, with raw reports in `results/2026-12-26/`
+1. **Baseline gate** on the 8 non-empty official tasks × 3 runs.
+   - Go only if success is about **15–70%** and partial credit is **above zero** on failures.
+2. Expand to about **40 tasks**, split into about **12 dev** and **20 held-out** (plus the gate tasks as needed).
+3. Cyber scan and group knockouts on the skill map.
+4. Guided and blind surges with **equal budget**.
+5. Held-out check against **base**, **random**, and **blind**.
+6. Hard cap: **$100** total. Stop when the cap is hit.
 
 ## 8. Commits
 
-Work:
 - Small commits on `main`
-- Each commit builds and tests
-- Push only after `cargo xtask verify` passes
-
-Acceptance:
-- `git log` shows the new commits
-- `origin/main` matches local `main` after the push
+- Each milestone: tests + `cargo xtask verify` (or the subset that can run without the GPU model) before push
+- No model weights, maps, or patches in git

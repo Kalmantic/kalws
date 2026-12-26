@@ -11,7 +11,11 @@ use crate::surge::manifest::LoadedPatch;
 pub fn apply_matched_random(model: &mut dyn CausalLm, patch: &LoadedPatch, seed: u64) -> Result<()> {
     let mut rng = rand::rngs::StdRng::seed_from_u64(seed);
     for delta in &patch.delta.tensors {
-        if delta.form == "lowrank" && delta.rank.unwrap_or(0) > 0 && !delta.u.is_empty() {
+        // rank1 stores factors the same way as lowrank (scales baked into U).
+        if (delta.form == "lowrank" || delta.form == "rank1")
+            && delta.rank.unwrap_or(0) > 0
+            && !delta.u.is_empty()
+        {
             apply_random_lowrank(model, delta, &mut rng)?;
         } else {
             apply_random_sparse(model, delta, &mut rng)?;

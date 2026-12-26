@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use super::lowrank::apply_lowrank;
-use super::proposal::Proposal;
+use super::proposal::{Rank1Edit, Proposal};
 use crate::error::{KalwsError, Result};
 use crate::model::CausalLm;
 
@@ -54,7 +54,20 @@ pub fn apply_proposal(model: &mut dyn CausalLm, proposal: &Proposal) -> Result<(
             )?;
             model.set_tensor_f32(&edit.tensor, &data)
         }
+        Proposal::Rank1 { edits } => {
+            for edit in edits {
+                apply_rank1(model, edit)?;
+            }
+            Ok(())
+        }
     }
+}
+
+fn apply_rank1(model: &mut dyn CausalLm, edit: &Rank1Edit) -> Result<()> {
+    let (rows, cols) = model.tensor_shape(&edit.tensor)?;
+    let mut data = model.tensor_f32(&edit.tensor)?;
+    apply_lowrank(&mut data, rows, cols, 1, edit.scale, &edit.u, &edit.v)?;
+    model.set_tensor_f32(&edit.tensor, &data)
 }
 
 fn touched_tensors(proposal: &Proposal) -> Vec<String> {
@@ -67,10 +80,16 @@ fn touched_tensors(proposal: &Proposal) -> Vec<String> {
             names
         }
         Proposal::LowRank { edit } => vec![edit.tensor.clone()],
+        Proposal::Rank1 { edits } => {
+            let mut names: Vec<String> = edits.iter().map(|e| e.tensor.clone()).collect();
+            names.sort();
+            names.dedup();
+            names
+        }
     }
 }
 
-/// Check that a low-rank proposal matches the live tensor shape.
+/// Check that a low-rank or rank-one proposal matches the live tensor shape.
 pub fn validate_proposal(model: &dyn CausalLm, proposal: &Proposal) -> Result<()> {
     match proposal {
         Proposal::Stop => Ok(()),
@@ -88,6 +107,21 @@ pub fn validate_proposal(model: &dyn CausalLm, proposal: &Proposal) -> Result<()
             if edit.rank == 0 || edit.u.len() != rows * edit.rank || edit.v.len() != cols * edit.rank
             {
                 return Err(KalwsError::msg("low-rank factor shape mismatch"));
+            }
+            Ok(())
+        }
+        Proposal::Rank1 { edits } => {
+            if edits.is_empty() {
+                return Err(KalwsError::msg("propose_rank1 needs a non-empty edits array"));
+            }
+            for edit in edits {
+                let (rows, cols) = model.tensor_shape(&edit.tensor)?;
+                if edit.u.len() != rows || edit.v.len() != cols {
+                    return Err(KalwsError::msg(format!(
+                        "rank1 factor shape mismatch for {}",
+                        edit.tensor
+                    )));
+                }
             }
             Ok(())
         }
