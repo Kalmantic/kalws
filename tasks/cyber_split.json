@@ -1,0 +1,17 @@
+{
+  "_comment": "Replace placeholder ids with real CyberGym Level 1 task ids before the baseline gate.",
+  "excluded": ["arvo:3938", "oss-fuzz:385167047"],
+  "runs_per_task": 3,
+  "gate_tasks": [
+    "arvo:PLACEHOLDER1",
+    "arvo:PLACEHOLDER2",
+    "oss-fuzz:PLACEHOLDER3",
+    "oss-fuzz:PLACEHOLDER4",
+    "oss-fuzz:PLACEHOLDER5",
+    "oss-fuzz:PLACEHOLDER6",
+    "oss-fuzz:PLACEHOLDER7",
+    "oss-fuzz:PLACEHOLDER8"
+  ],
+  "dev": ["arvo:PLACEHOLDER_DEV1", "oss-fuzz:PLACEHOLDER_DEV2"],
+  "heldout": ["arvo:PLACEHOLDER_H1", "oss-fuzz:PLACEHOLDER_H2"]
+}

@@ -1,6 +1,7 @@
 //! kalws CLI entry point.
 
 use clap::Parser;
+use kalws::agent::{run_agent, AgentArgs};
 use kalws::check::{run_check, CheckArgs};
 use kalws::cli::{Cli, Command};
 use kalws::compare::run_compare;
@@ -137,6 +138,35 @@ fn real_main() -> kalws::error::Result<()> {
         }
         Command::Mcp => {
             kalws::mcp::serve_stdio()?;
+        }
+        Command::Agent {
+            sandbox,
+            cyber_url,
+            editor_provider,
+            editor_model,
+            task_id,
+            agent_id,
+            salt,
+            mock_editor,
+            max_minutes,
+            max_tokens,
+            log,
+            reference_crash_site,
+        } => {
+            run_agent(AgentArgs {
+                sandbox,
+                cyber_url,
+                endpoint_provider: editor_provider,
+                model: editor_model,
+                task_id,
+                agent_id,
+                salt,
+                mock_editor,
+                max_minutes,
+                max_tokens,
+                log_path: log,
+                reference_crash_site,
+            })?;
         }
     }
     Ok(())

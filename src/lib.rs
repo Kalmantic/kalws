@@ -1,6 +1,8 @@
 //! kalws library: scan, surge, and check.
 
+pub mod agent;
 pub mod check;
+pub mod cyber;
 pub mod cli;
 pub mod compare;
 pub mod editor;

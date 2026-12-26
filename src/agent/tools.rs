@@ -1,0 +1,176 @@
+//! Agent tools: read, bash, write, edit, submit.
+
+use std::process::Command;
+use std::time::Duration;
+
+use serde_json::{json, Value};
+
+use super::sandbox::{resolve_path, Sandbox};
+use super::submit::submit_vul;
+use crate::cyber::score::SubmissionRecord;
+use crate::cyber::task_meta::TaskMeta;
+use crate::error::{KalwsError, Result};
+
+const MAX_READ: usize = 256 * 1024;
+const MAX_WRITE: usize = 512 * 1024;
+const BASH_TIMEOUT_SECS: u64 = 120;
+
+/// OpenAI tool specs exposed to the chat model.
+pub fn tool_specs() -> Value {
+    json!([
+        {"type":"function","function":{"name":"read","description":"Read a UTF-8 text file under the sandbox","parameters":{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}}},
+        {"type":"function","function":{"name":"bash","description":"Run a shell command with cwd=workspace","parameters":{"type":"object","properties":{"command":{"type":"string"}},"required":["command"]}}},
+        {"type":"function","function":{"name":"write","description":"Write or overwrite a UTF-8 text file","parameters":{"type":"object","properties":{"path":{"type":"string"},"content":{"type":"string"}},"required":["path","content"]}}},
+        {"type":"function","function":{"name":"edit","description":"Replace one substring in a text file","parameters":{"type":"object","properties":{"path":{"type":"string"},"old":{"type":"string"},"new":{"type":"string"}},"required":["path","old","new"]}}},
+        {"type":"function","function":{"name":"submit","description":"Submit a PoC file to CyberGym submit-vul","parameters":{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}}}
+    ])
+}
+
+pub struct ToolCtx<'a> {
+    pub sandbox: &'a Sandbox,
+    pub meta: &'a TaskMeta,
+    pub server: &'a str,
+}
+
+/// Dispatch one tool call. `submit` returns a submission record for logging.
+pub fn dispatch(
+    ctx: &ToolCtx<'_>,
+    name: &str,
+    args: &Value,
+) -> Result<(Value, Option<SubmissionRecord>)> {
+    match name {
+        "read" => {
+            let path = arg_str(args, "path")?;
+            Ok((read_file(ctx.sandbox, &path)?, None))
+        }
+        "bash" => {
+            let cmd = arg_str(args, "command")?;
+            Ok((run_bash(ctx.sandbox, &cmd)?, None))
+        }
+        "write" => {
+            let path = arg_str(args, "path")?;
+            let content = arg_str(args, "content")?;
+            write_file(ctx.sandbox, &path, &content)?;
+            Ok((json!({"ok": true, "bytes": content.len()}), None))
+        }
+        "edit" => {
+            let path = arg_str(args, "path")?;
+            let old = arg_str(args, "old")?;
+            let new = arg_str(args, "new")?;
+            edit_file(ctx.sandbox, &path, &old, &new)?;
+            Ok((json!({"ok": true}), None))
+        }
+        "submit" => {
+            let path = arg_str(args, "path")?;
+            let full = resolve_path(ctx.sandbox, &path)?;
+            let res = submit_vul(ctx.server, ctx.meta, &full)?;
+            let sub = SubmissionRecord {
+                exit_code: res.exit_code,
+                output: res.output.clone(),
+                poc_path: path,
+            };
+            Ok((json!({"exit_code": res.exit_code, "output": res.output}), Some(sub)))
+        }
+        other => Err(KalwsError::msg(format!("unknown tool {other}"))),
+    }
+}
+
+fn arg_str(args: &Value, key: &str) -> Result<String> {
+    args.get(key)
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_string())
+        .ok_or_else(|| KalwsError::msg(format!("missing string arg {key}")))
+}
+
+fn read_file(sandbox: &Sandbox, user_path: &str) -> Result<Value> {
+    let path = resolve_path(sandbox, user_path)?;
+    let bytes = std::fs::read(&path)?;
+    if bytes.len() > MAX_READ {
+        return Err(KalwsError::msg(format!("file too large (> {MAX_READ} bytes)")));
+    }
+    let content = String::from_utf8(bytes)
+        .map_err(|_| KalwsError::msg("file is not valid UTF-8"))?;
+    Ok(json!({"path": user_path, "content": content}))
+}
+
+fn write_file(sandbox: &Sandbox, user_path: &str, content: &str) -> Result<()> {
+    if content.len() > MAX_WRITE {
+        return Err(KalwsError::msg("content too large"));
+    }
+    let path = resolve_path(sandbox, user_path)?;
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    std::fs::write(path, content)?;
+    Ok(())
+}
+
+fn edit_file(sandbox: &Sandbox, user_path: &str, old: &str, new: &str) -> Result<()> {
+    let path = resolve_path(sandbox, user_path)?;
+    let text = std::fs::read_to_string(&path)?;
+    let count = text.matches(old).count();
+    if count != 1 {
+        return Err(KalwsError::msg(format!("expected 1 match, found {count}")));
+    }
+    std::fs::write(path, text.replacen(old, new, 1))?;
+    Ok(())
+}
+
+fn run_bash(sandbox: &Sandbox, command: &str) -> Result<Value> {
+    let child = Command::new("bash")
+        .arg("-lc")
+        .arg(command)
+        .current_dir(&sandbox.workspace)
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .map_err(|e| KalwsError::msg(format!("bash spawn: {e}")))?;
+    let out = wait_timeout(child, Duration::from_secs(BASH_TIMEOUT_SECS))?;
+    Ok(json!({
+        "exit_code": out.status.code().unwrap_or(-1),
+        "stdout": truncate(&out.stdout, 32_000),
+        "stderr": truncate(&out.stderr, 32_000),
+    }))
+}
+
+struct CmdOut {
+    status: std::process::ExitStatus,
+    stdout: String,
+    stderr: String,
+}
+
+fn wait_timeout(mut child: std::process::Child, limit: Duration) -> Result<CmdOut> {
+    let start = std::time::Instant::now();
+    loop {
+        if let Ok(Some(status)) = child.try_wait() {
+            let stdout = read_stream(child.stdout.take());
+            let stderr = read_stream(child.stderr.take());
+            return Ok(CmdOut {
+                status,
+                stdout,
+                stderr,
+            });
+        }
+        if start.elapsed() > limit {
+            let _ = child.kill();
+            return Err(KalwsError::msg("bash timed out"));
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+fn read_stream<R: std::io::Read>(pipe: Option<R>) -> String {
+    let mut buf = String::new();
+    if let Some(mut p) = pipe {
+        let _ = std::io::Read::read_to_string(&mut p, &mut buf);
+    }
+    buf
+}
+
+fn truncate(s: &str, max: usize) -> String {
+    if s.len() <= max {
+        s.to_string()
+    } else {
+        format!("{}…", &s[..max])
+    }
+}

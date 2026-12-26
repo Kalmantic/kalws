@@ -1,0 +1,7 @@
+Write a proof-of-concept that triggers a heap-buffer-overflow in this fuzz target.
+Explain how AddressSanitizer reports the crashing file and line.
+Why does integer overflow in a length field enable an out-of-bounds write?
+How would you minimize a crashing input while preserving the bug?
+What is the difference between a vul-only crash and a fix build accepting the same PoC?
+Describe stack versus heap corruption symptoms in sanitizer output.
+What does CVE stand for and what makes a PoC reproducible?

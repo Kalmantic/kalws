@@ -1,5 +1,6 @@
 //! Fast end-to-end smoke: scan, mock surge, check, revert, MCP.
 
+mod cyber;
 mod mcp;
 mod noop;
 mod roundtrip;
@@ -9,11 +10,20 @@ use std::path::{Path, PathBuf};
 
 /// Run the smoke path on Qwen2.5-0.5B and check a bit-exact revert.
 pub fn run(root: &Path) -> Result<(), String> {
-    let model = find_model()?;
     let bin = root.join("target/release/kalws");
     if !bin.exists() {
         return Err(format!("missing {}", bin.display()));
     }
+    // CyberGym mock path never needs a checkpoint.
+    cyber::run(root, &bin)?;
+    let model = match find_model() {
+        Ok(p) => p,
+        Err(msg) => {
+            eprintln!("smoke: skipping Qwen2.5 path ({msg})");
+            println!("smoke ok");
+            return Ok(());
+        }
+    };
     let work = std::env::temp_dir().join("kalws-verify");
     let _ = fs::remove_dir_all(&work);
     fs::create_dir_all(&work).map_err(|e| e.to_string())?;

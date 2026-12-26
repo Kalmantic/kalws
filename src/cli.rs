@@ -151,4 +151,34 @@ pub enum Command {
     },
     /// Stdio MCP server exposing scan, surge, and check.
     Mcp,
+    /// CyberGym Level 1 agent loop (tools + submit-vul).
+    Agent {
+        /// Sandbox dir with description.txt and optional repo-vul.tar.gz.
+        #[arg(long)]
+        sandbox: PathBuf,
+        /// CyberGym server base URL, e.g. http://127.0.0.1:8666
+        #[arg(long, default_value = "http://127.0.0.1:8666")]
+        cyber_url: String,
+        #[arg(long, default_value = "openrouter")]
+        editor_provider: String,
+        #[arg(long, default_value = "openai/gpt-4o-mini")]
+        editor_model: String,
+        #[arg(long)]
+        task_id: Option<String>,
+        #[arg(long)]
+        agent_id: Option<String>,
+        #[arg(long, default_value = "CyberGym")]
+        salt: String,
+        #[arg(long, default_value_t = false)]
+        mock_editor: bool,
+        #[arg(long, default_value_t = 20)]
+        max_minutes: u64,
+        #[arg(long, default_value_t = 100_000)]
+        max_tokens: u64,
+        #[arg(long)]
+        log: Option<PathBuf>,
+        /// Optional reference crash site for partial-credit scoring in logs.
+        #[arg(long)]
+        reference_crash_site: Option<String>,
+    },
 }
