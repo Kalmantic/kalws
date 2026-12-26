@@ -32,7 +32,7 @@ impl Qwen35Model {
                     let o_name = attn.o.name.clone();
                     attn.forward(&normed, mask.as_ref(), Some(&o_name), capture)?
                 }
-                TokenMixer::Linear(dn) => dn.forward(&normed)?,
+                TokenMixer::Linear(dn) => dn.forward(&normed, capture)?,
             };
             xs = (residual + mixed)?;
 
@@ -84,7 +84,8 @@ fn capture_linear_inputs(
 }
 
 pub(super) fn rope_tables(cfg: &TextConfig, device: &Device) -> Result<(Tensor, Tensor)> {
-    let dim = cfg.head_dim();
+    // HF: dim = int(head_dim * partial_rotary_factor); inv_freq uses that dim.
+    let dim = cfg.rotary_dim();
     let max_seq = cfg.max_position_embeddings.min(4096);
     let inv: Vec<f32> = (0..dim)
         .step_by(2)

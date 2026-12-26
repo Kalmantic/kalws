@@ -5,9 +5,6 @@ use std::path::{Path, PathBuf};
 
 use crate::error::{KalwsError, Result};
 
-/// Files we need for Qwen2 inference.
-const NEEDED: &[&str] = &["config.json", "tokenizer.json", "model.safetensors"];
-
 /// Turn `--model` into a local directory.
 /// A path that already exists is used as-is.
 /// A Hub id such as `Qwen/Qwen2.5-0.5B` is downloaded into the cache.
@@ -42,7 +39,7 @@ fn dirs_fallback() -> PathBuf {
 fn download_hub_model(repo: &str) -> Result<PathBuf> {
     let dir = cache_dir_for(repo);
     fs::create_dir_all(&dir)?;
-    for name in NEEDED {
+    for name in ["config.json", "tokenizer.json"] {
         let dest = dir.join(name);
         if dest.exists() {
             continue;
@@ -51,6 +48,7 @@ fn download_hub_model(repo: &str) -> Result<PathBuf> {
         eprintln!("downloading {url}");
         download_file(&url, &dest)?;
     }
+    download_weights(repo, &dir)?;
     // tokenizer.json is required; some repos only ship vocab files.
     if !dir.join("tokenizer.json").exists() {
         return Err(KalwsError::msg(
@@ -58,6 +56,42 @@ fn download_hub_model(repo: &str) -> Result<PathBuf> {
         ));
     }
     Ok(dir)
+}
+
+fn download_weights(repo: &str, dir: &Path) -> Result<()> {
+    let single = dir.join("model.safetensors");
+    if single.exists() || safetensors_paths(dir).is_ok() {
+        return Ok(());
+    }
+    let url = format!("https://huggingface.co/{repo}/resolve/main/model.safetensors");
+    if download_file(&url, &single).is_ok() {
+        return Ok(());
+    }
+    let _ = fs::remove_file(&single);
+    // Qwen3.5 ships sharded weights plus an index.
+    let index_path = dir.join("model.safetensors.index.json");
+    let index_url = format!("https://huggingface.co/{repo}/resolve/main/model.safetensors.index.json");
+    download_file(&index_url, &index_path)?;
+    let index: serde_json::Value = serde_json::from_str(&fs::read_to_string(&index_path)?)?;
+    let mut shards = std::collections::BTreeSet::new();
+    if let Some(map) = index.get("weight_map").and_then(|m| m.as_object()) {
+        for file in map.values().filter_map(|v| v.as_str()) {
+            shards.insert(file.to_string());
+        }
+    }
+    if shards.is_empty() {
+        return Err(KalwsError::msg("model.safetensors.index.json has no weight_map"));
+    }
+    for name in shards {
+        let dest = dir.join(&name);
+        if dest.exists() {
+            continue;
+        }
+        let shard_url = format!("https://huggingface.co/{repo}/resolve/main/{name}");
+        eprintln!("downloading {shard_url}");
+        download_file(&shard_url, &dest)?;
+    }
+    Ok(())
 }
 
 fn download_file(url: &str, dest: &Path) -> Result<()> {

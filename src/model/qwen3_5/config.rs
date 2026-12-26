@@ -44,10 +44,22 @@ pub struct TextConfig {
     pub tie_word_embeddings: bool,
 }
 
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 pub struct RopeParameters {
     #[serde(default = "default_rope")]
     pub rope_theta: f64,
+    /// Qwen3.5 rotates only this fraction of each attention head (0.25 => 64 of 256).
+    #[serde(default = "default_partial_rotary")]
+    pub partial_rotary_factor: f64,
+}
+
+impl Default for RopeParameters {
+    fn default() -> Self {
+        Self {
+            rope_theta: default_rope(),
+            partial_rotary_factor: default_partial_rotary(),
+        }
+    }
 }
 
 impl TextConfig {
@@ -58,6 +70,13 @@ impl TextConfig {
 
     pub fn rope_theta(&self) -> f64 {
         self.rope_parameters.rope_theta
+    }
+
+    /// Rotary width in elements. HF builds inv_freq on this dim, not full head_dim.
+    pub fn rotary_dim(&self) -> usize {
+        let factor = self.rope_parameters.partial_rotary_factor;
+        let dim = ((self.head_dim() as f64) * factor).round() as usize;
+        dim.max(2) & !1
     }
 
     pub fn layer_kind(&self, idx: usize) -> &str {
@@ -72,7 +91,10 @@ fn default_eps() -> f64 {
     1e-6
 }
 fn default_rope() -> f64 {
-    1_000_000.0
+    10_000_000.0
+}
+fn default_partial_rotary() -> f64 {
+    0.25
 }
 fn default_act() -> String {
     "silu".into()

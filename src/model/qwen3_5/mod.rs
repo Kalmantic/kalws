@@ -3,6 +3,7 @@
 mod attention;
 mod config;
 mod delta_net;
+mod delta_rule;
 mod edit;
 mod forward;
 mod layers;
@@ -106,5 +107,6 @@ mod tests {
         assert_eq!(cfg.text_config.num_hidden_layers, 2);
         assert_eq!(cfg.text_config.layer_kind(0), "linear_attention");
         assert_eq!(cfg.text_config.head_dim(), 64);
+        assert_eq!(cfg.text_config.rotary_dim(), 16);
     }
 }

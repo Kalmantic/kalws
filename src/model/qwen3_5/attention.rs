@@ -81,8 +81,9 @@ impl FullAttention {
 
         let cos = self.cos.narrow(0, 0, seq)?;
         let sin = self.sin.narrow(0, 0, seq)?;
-        q = candle_nn::rotary_emb::rope(&q.contiguous()?, &cos, &sin)?;
-        k = candle_nn::rotary_emb::rope(&k.contiguous()?, &cos, &sin)?;
+        // Partial RoPE: rotate the first rotary_dim channels and pass the rest through.
+        q = apply_partial_rope(&q, &cos, &sin)?;
+        k = apply_partial_rope(&k, &cos, &sin)?;
 
         let k = repeat_kv(k, self.groups)?;
         let v = repeat_kv(v, self.groups)?;
@@ -115,6 +116,18 @@ pub(super) fn causal_mask(seq: usize, device: &Device) -> Result<Tensor> {
         }
     }
     Ok(Tensor::from_vec(data, (1, 1, seq, seq), device)?)
+}
+
+fn apply_partial_rope(xs: &Tensor, cos: &Tensor, sin: &Tensor) -> Result<Tensor> {
+    let rotary_dim = cos.dim(1)? * 2;
+    let head_dim = xs.dim(3)?;
+    if rotary_dim >= head_dim {
+        return Ok(candle_nn::rotary_emb::rope(&xs.contiguous()?, cos, sin)?);
+    }
+    let rot = xs.narrow(3, 0, rotary_dim)?.contiguous()?;
+    let pass = xs.narrow(3, rotary_dim, head_dim - rotary_dim)?;
+    let rotated = candle_nn::rotary_emb::rope(&rot, cos, sin)?;
+    Ok(Tensor::cat(&[&rotated, &pass], 3)?)
 }
 
 fn repeat_kv(xs: Tensor, groups: usize) -> Result<Tensor> {

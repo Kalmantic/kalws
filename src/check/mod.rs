@@ -72,7 +72,12 @@ pub fn run_check(args: CheckArgs) -> Result<()> {
 
     let tmp = tempfile_dir()?;
     copy_sidecar(&dir, &tmp)?;
-    apply_loaded(&dir, &patch, &tmp.join("model.safetensors"))?;
+    let patched_out = if crate::surge::shards::is_sharded(&dir) {
+        tmp.clone()
+    } else {
+        tmp.join("model.safetensors")
+    };
+    apply_loaded(&dir, &patch, &patched_out)?;
     let mut edited = load_causal_lm(&tmp, device.clone())?;
     let patched_dev = score_split(
         &mut edited,

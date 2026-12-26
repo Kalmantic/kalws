@@ -45,9 +45,16 @@ def main() -> int:
 
     try:
         tok = AutoTokenizer.from_pretrained(model_dir, trust_remote_code=True)
-        model = AutoModelForCausalLM.from_pretrained(
-            model_dir, torch_dtype=torch.float32, trust_remote_code=True
-        )
+        try:
+            model = AutoModelForCausalLM.from_pretrained(
+                model_dir, torch_dtype=torch.float32, trust_remote_code=True
+            )
+        except Exception:
+            from transformers import AutoModelForImageTextToText
+
+            model = AutoModelForImageTextToText.from_pretrained(
+                model_dir, torch_dtype=torch.float32, trust_remote_code=True
+            )
     except Exception as exc:  # noqa: BLE001
         print(f"skip: could not load HF model: {exc}", file=sys.stderr)
         return 2
