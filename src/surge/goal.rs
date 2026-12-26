@@ -1,18 +1,20 @@
 //! Goal and guard scores used by the surge accept/rollback rule.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
+use super::goal_load::{load_probes, load_skill_items};
+use super::goal_nll::answer_nll;
 use crate::error::Result;
 use crate::eval::{load_tokenizer, score_probes, score_text};
 use crate::model::CausalLm;
-use crate::tasks::{load_jsonl, load_task_dir, score_item, TaskItem};
+use crate::tasks::{score_item, TaskItem};
 
 /// One snapshot of the metrics surge cares about.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GoalScore {
-    /// Higher is better. Task accuracy, or negative probe PPL.
+    /// Higher is better. Mean answer-token log-prob, or negative probe PPL.
     pub goal: f64,
     pub guard_acc: f64,
     pub guard_ppl: f64,
@@ -29,10 +31,14 @@ pub struct GoalSpec {
 }
 
 impl GoalSpec {
-    pub fn load(skill_eval: Option<&str>, max_eval_tokens: usize) -> Result<Self> {
-        let skill_items = load_skill_items(skill_eval)?;
+    pub fn load(
+        skill_eval: Option<&str>,
+        max_eval_tokens: usize,
+        max_dev_items: usize,
+    ) -> Result<Self> {
+        let skill_items = load_skill_items(skill_eval, max_dev_items)?;
         let guard_items = if Path::new("tasks/guard.jsonl").exists() {
-            load_jsonl(Path::new("tasks/guard.jsonl"))?
+            crate::tasks::load_jsonl(Path::new("tasks/guard.jsonl"))?
         } else {
             Vec::new()
         };
@@ -57,27 +63,32 @@ pub fn score_goal(
     spec: &GoalSpec,
 ) -> Result<GoalScore> {
     let tokenizer = load_tokenizer(model_dir)?;
-    let guard_ppl = score_text(
-        model,
-        &tokenizer,
-        &spec.guard_text,
-        spec.max_eval_tokens,
-    )?
-    .ppl;
+    let guard_ppl = score_text(model, &tokenizer, &spec.guard_text, spec.max_eval_tokens)?.ppl;
     let guard_acc = accuracy(model, model_dir, &spec.guard_items, spec.max_eval_tokens)?;
     if !spec.skill_items.is_empty() {
-        let goal = accuracy(model, model_dir, &spec.skill_items, spec.max_eval_tokens)?;
+        let acc = accuracy(model, model_dir, &spec.skill_items, spec.max_eval_tokens)?;
+        // Accuracy on a handful of dev items moves in coarse steps, so small edits
+        // never register. The goal is the continuous mean log-prob of the correct
+        // answer tokens instead (higher is better).
+        let goal = -answer_nll(model, &tokenizer, &spec.skill_items, spec.max_eval_tokens)?;
         return Ok(GoalScore {
             goal,
             guard_acc,
             guard_ppl,
-            detail: format!("skill_acc={goal:.4} guard_acc={guard_acc:.4} guard_ppl={guard_ppl:.4}"),
+            detail: format!(
+                "skill_logprob={goal:.6} skill_acc={acc:.4} guard_acc={guard_acc:.4} guard_ppl={guard_ppl:.4}"
+            ),
         });
     }
     let probe = if spec.probes.is_empty() {
         score_text(model, &tokenizer, &spec.guard_text, spec.max_eval_tokens)?
     } else {
-        score_probes(model, &tokenizer, &spec.probes, spec.max_eval_tokens.min(64))?
+        score_probes(
+            model,
+            &tokenizer,
+            &spec.probes,
+            spec.max_eval_tokens.min(64),
+        )?
     };
     // Lower probe PPL is better, so the goal metric is the negative PPL.
     Ok(GoalScore {
@@ -91,12 +102,25 @@ pub fn score_goal(
     })
 }
 
-/// Accept only if the goal improves and the guard set does not regress.
+/// Accept only if the goal log-prob improves and the guard set holds.
 pub fn accept(before: &GoalScore, after: &GoalScore) -> (bool, String) {
     if after.goal <= before.goal {
         return (
             false,
-            format!("goal did not improve ({:.6} -> {:.6})", before.goal, after.goal),
+            format!(
+                "goal did not improve ({:.6} -> {:.6})",
+                before.goal, after.goal
+            ),
+        );
+    }
+    // Guard text perplexity must hold too (within 0.5% relative slack for noise).
+    if after.guard_ppl > before.guard_ppl * 1.005 {
+        return (
+            false,
+            format!(
+                "guard PPL rose ({:.4} -> {:.4})",
+                before.guard_ppl, after.guard_ppl
+            ),
         );
     }
     if after.guard_acc + 1e-12 < before.guard_acc {
@@ -108,7 +132,7 @@ pub fn accept(before: &GoalScore, after: &GoalScore) -> (bool, String) {
             ),
         );
     }
-    (true, "goal improved and guard held".into())
+    (true, "goal log-prob improved and guard held".into())
 }
 
 fn accuracy(
@@ -127,45 +151,4 @@ fn accuracy(
         }
     }
     Ok(ok as f64 / items.len() as f64)
-}
-
-fn load_skill_items(skill_eval: Option<&str>) -> Result<Vec<TaskItem>> {
-    let Some(spec) = skill_eval else {
-        return Ok(dev_items(&load_task_dir(Path::new("tasks"))?));
-    };
-    let path = PathBuf::from(spec);
-    if path.exists() {
-        let items = if path.is_dir() {
-            load_task_dir(&path)?
-        } else {
-            load_jsonl(&path)?
-        };
-        return Ok(dev_items(&items));
-    }
-    let file = PathBuf::from(format!("tasks/{spec}.jsonl"));
-    if file.exists() {
-        return Ok(dev_items(&load_jsonl(&file)?));
-    }
-    Ok(Vec::new())
-}
-
-fn load_probes(skill_eval: Option<&str>) -> Result<Vec<String>> {
-    if let Some(spec) = skill_eval {
-        let probe = PathBuf::from(format!("probes/{spec}.txt"));
-        if probe.exists() {
-            return crate::eval::read_lines(&probe);
-        }
-    }
-    if Path::new("probes/code.txt").exists() {
-        return crate::eval::read_lines(Path::new("probes/code.txt"));
-    }
-    Ok(Vec::new())
-}
-
-fn dev_items(items: &[TaskItem]) -> Vec<TaskItem> {
-    items
-        .iter()
-        .filter(|i| i.split == "dev" && i.task != "guard")
-        .cloned()
-        .collect()
 }

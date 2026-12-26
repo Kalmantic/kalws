@@ -143,3 +143,8 @@ pub fn print_summary(report: &CheckReport) {
     ));
     crate::out::line(format!("verdict={}  {}", report.verdict, report.reason));
 }
+
+/// Verdict used when a patch stores no changed indices.
+pub fn noop_verdict() -> (String, String) {
+    ("noop".into(), "patch made no weight change".into())
+}

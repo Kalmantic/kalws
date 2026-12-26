@@ -59,6 +59,28 @@ pub fn bit_exact_roundtrip(
     if reverted_hash != original {
         return Err("revert was not bit-exact".into());
     }
+
+    // Revert must also work when --model still points at the unpatched base.
+    let from_base = work.join("reverted-from-base.safetensors");
+    run_kalws(
+        root,
+        bin,
+        &[
+            "surge",
+            "--model",
+            model.to_str().unwrap(),
+            "--patch",
+            patch.to_str().unwrap(),
+            "--revert",
+            "--output",
+            from_base.to_str().unwrap(),
+        ],
+    )?;
+    let from_base_hash = sha256_file(&from_base)?;
+    println!("from-base {from_base_hash}");
+    if from_base_hash != original {
+        return Err("revert from the base model was not bit-exact".into());
+    }
     Ok(())
 }
 

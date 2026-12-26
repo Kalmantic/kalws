@@ -92,6 +92,11 @@ impl LoadedPatch {
     pub fn sparsity(&self) -> usize {
         self.delta.tensors.iter().map(|t| t.indices.len()).sum()
     }
+
+    /// True when the patch would not change any weight.
+    pub fn is_noop(&self) -> bool {
+        self.delta.tensors.iter().all(|t| t.indices.is_empty())
+    }
 }
 
 fn read_dir(dir: &Path) -> Result<LoadedPatch> {

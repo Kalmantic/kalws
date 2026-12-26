@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::error::{KalwsError, Result};
-use crate::eval::{encode, generate_greedy, load_tokenizer};
+use crate::eval::{encode, load_tokenizer, token_preds};
 use crate::model::CausalLm;
 
 /// One eval item.
@@ -67,7 +67,8 @@ pub fn normalize_answer(text: &str) -> String {
         .to_lowercase()
 }
 
-/// Score one item. MCQ uses choice log-likelihood. Exact match uses greedy decode.
+/// Score one item. MCQ uses choice log-likelihood.
+/// Exact match is teacher-forced: one forward of prompt + answer.
 pub fn score_item(
     model: &mut dyn CausalLm,
     model_dir: &std::path::Path,
@@ -75,21 +76,12 @@ pub fn score_item(
     max_tokens: usize,
 ) -> Result<ItemResult> {
     let tokenizer = load_tokenizer(model_dir)?;
-    let predicted = if item.kind == "mcq" {
-        pick_choice(model, &tokenizer, item, max_tokens)?
+    let (correct, predicted) = if item.kind == "mcq" {
+        let predicted = pick_choice(model, &tokenizer, item, max_tokens)?;
+        let correct = normalize_answer(&predicted) == normalize_answer(&item.answer);
+        (correct, predicted)
     } else {
-        let ids = encode(&tokenizer, &item.prompt, max_tokens)?;
-        let new_ids = generate_greedy(model, &ids, 8)?;
-        tokenizer
-            .decode(&new_ids, true)
-            .unwrap_or_default()
-            .trim()
-            .to_string()
-    };
-    let correct = if item.kind == "mcq" {
-        normalize_answer(&predicted) == normalize_answer(&item.answer)
-    } else {
-        normalize_answer(&predicted).contains(&normalize_answer(&item.answer))
+        teacher_forced(model, &tokenizer, item, max_tokens)?
     };
     Ok(ItemResult {
         id: item.id.clone(),
@@ -99,6 +91,30 @@ pub fn score_item(
         predicted,
         answer: item.answer.clone(),
     })
+}
+
+/// One forward pass. Correct when every answer token is the model's argmax.
+fn teacher_forced(
+    model: &mut dyn CausalLm,
+    tokenizer: &tokenizers::Tokenizer,
+    item: &TaskItem,
+    max_tokens: usize,
+) -> Result<(bool, String)> {
+    let prompt_ids = encode(tokenizer, &item.prompt, max_tokens)?;
+    let full = format!("{} {}", item.prompt, item.answer);
+    let full_ids = encode(tokenizer, &full, max_tokens)?;
+    let preds = token_preds(model, &full_ids)?;
+    let start = prompt_ids.len().saturating_sub(1).min(preds.len());
+    let mut ok = full_ids.len() > prompt_ids.len();
+    let mut pred_ids = Vec::new();
+    for t in start..preds.len() {
+        pred_ids.push(preds[t] as u32);
+        if preds[t] as u32 != full_ids[t + 1] {
+            ok = false;
+        }
+    }
+    let predicted = tokenizer.decode(&pred_ids, true).unwrap_or_default();
+    Ok((ok, predicted.trim().to_string()))
 }
 
 fn pick_choice(

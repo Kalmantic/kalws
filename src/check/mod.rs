@@ -1,6 +1,7 @@
 //! `kalws check`: held-out eval, matched random control, accept or rollback.
 
 mod control;
+mod fs;
 mod items;
 mod report;
 
@@ -15,7 +16,9 @@ use crate::surge::edit::apply_loaded;
 use crate::surge::manifest::LoadedPatch;
 use crate::tasks::{load_task_dir, TaskItem};
 
-pub use report::{CheckReport, Thresholds};
+use fs::{copy_sidecar, filter_split, read_or, tempfile_dir};
+
+pub use report::{noop_verdict as report_noop_verdict, CheckReport, Thresholds};
 
 pub struct CheckArgs {
     pub model: String,
@@ -44,8 +47,14 @@ pub fn run_check(args: CheckArgs) -> Result<()> {
     let patch = LoadedPatch::read(&args.patch)?;
 
     let mut base = Qwen2Model::load(&dir, device.clone())?;
-    let baseline_dev =
-        score_split(&mut base, &dir, &tokenizer, &dev_text, &dev_items, args.max_tokens)?;
+    let baseline_dev = score_split(
+        &mut base,
+        &dir,
+        &tokenizer,
+        &dev_text,
+        &dev_items,
+        args.max_tokens,
+    )?;
     let baseline_held = score_split(
         &mut base,
         &dir,
@@ -54,7 +63,12 @@ pub fn run_check(args: CheckArgs) -> Result<()> {
         &held_items,
         args.max_tokens,
     )?;
-    let guard_base = items::accuracy(&score_items(&mut base, &dir, &guard_items, args.max_tokens)?);
+    let guard_base = items::accuracy(&score_items(
+        &mut base,
+        &dir,
+        &guard_items,
+        args.max_tokens,
+    )?);
 
     let tmp = tempfile_dir()?;
     copy_sidecar(&dir, &tmp)?;
@@ -79,15 +93,15 @@ pub fn run_check(args: CheckArgs) -> Result<()> {
     let guard_edit_results = score_items(&mut edited, &dir, &guard_items, args.max_tokens)?;
     let guard_patched = items::accuracy(&guard_edit_results);
 
-    let (_, _, item_flips) = items::item_flips(
+    let (_, _, item_flips) =
+        items::item_flips(&mut base, &mut edited, &dir, &held_items, args.max_tokens)?;
+    let (token_rescues, token_regressions) = items::token_flips(
         &mut base,
         &mut edited,
-        &dir,
-        &held_items,
+        &tokenizer,
+        &held_text,
         args.max_tokens,
     )?;
-    let (token_rescues, token_regressions) =
-        items::token_flips(&mut base, &mut edited, &tokenizer, &held_text, args.max_tokens)?;
 
     control::apply_matched_random(&mut base, &patch, 99)?;
     let random_held = score_split(
@@ -123,7 +137,12 @@ pub fn run_check(args: CheckArgs) -> Result<()> {
             max_ppl_increase: args.max_ppl_increase,
         },
     };
-    let (verdict, reason) = report::verdict(&report);
+    let (verdict, reason) = if patch.is_noop() {
+        // An empty patch leaves every metric unchanged. That is not an accept.
+        report::noop_verdict()
+    } else {
+        report::verdict(&report)
+    };
     report.verdict = verdict;
     report.reason = reason;
     report::print_summary(&report);
@@ -163,38 +182,10 @@ fn score_items(
 ) -> Result<Vec<crate::tasks::ItemResult>> {
     let mut out = Vec::new();
     for item in items {
-        out.push(crate::tasks::score_item(model, model_dir, item, max_tokens)?);
+        out.push(crate::tasks::score_item(
+            model, model_dir, item, max_tokens,
+        )?);
     }
     Ok(out)
 }
 
-fn filter_split(items: &[TaskItem], split: &str) -> Vec<TaskItem> {
-    items
-        .iter()
-        .filter(|i| i.split == split)
-        .cloned()
-        .collect()
-}
-
-fn read_or(path: &Option<PathBuf>, fallback: &str) -> Result<String> {
-    if let Some(path) = path {
-        return Ok(std::fs::read_to_string(path)?);
-    }
-    if Path::new(fallback).exists() {
-        return Ok(std::fs::read_to_string(fallback)?);
-    }
-    Ok("The tower is 324 metres tall and stands in Paris.".into())
-}
-
-fn tempfile_dir() -> Result<PathBuf> {
-    let dir = std::env::temp_dir().join(format!("kalws-check-{}", std::process::id()));
-    std::fs::create_dir_all(&dir)?;
-    Ok(dir)
-}
-
-fn copy_sidecar(from: &Path, to: &Path) -> Result<()> {
-    for name in ["config.json", "tokenizer.json"] {
-        std::fs::copy(from.join(name), to.join(name))?;
-    }
-    Ok(())
-}

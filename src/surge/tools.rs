@@ -3,7 +3,7 @@
 use serde_json::{json, Value};
 
 use super::goal::{score_goal, GoalSpec};
-use super::proposal::{LowRankEdit, Proposal, SparseEdit};
+use super::guard::ProtectSet;
 use crate::error::Result;
 use crate::eval::{encode, load_tokenizer};
 use crate::model::weights::ActivationCapture;
@@ -16,6 +16,7 @@ pub struct ToolCtx<'a> {
     pub map_path: Option<&'a std::path::Path>,
     pub probes: &'a [String],
     pub spec: &'a GoalSpec,
+    pub protect: &'a ProtectSet,
 }
 
 pub fn dispatch(
@@ -25,7 +26,8 @@ pub fn dispatch(
     args: &Value,
 ) -> Result<Value> {
     match name {
-        "read_scan_map" => read_map(ctx.map_path),
+        "read_scan_map" => read_map(ctx),
+        "list_protected" => Ok(protected_json(ctx.protect)),
         "inspect" => inspect(model, args),
         "activations" => activations(model, ctx.model_dir, ctx.probes),
         "quick_eval" => {
@@ -40,24 +42,10 @@ pub fn dispatch(
     }
 }
 
-pub fn parse_proposal(name: &str, args: &Value) -> Option<Proposal> {
-    match name {
-        "propose_sparse" => {
-            let edits: Vec<SparseEdit> = serde_json::from_value(args["edits"].clone()).ok()?;
-            Some(Proposal::Sparse { edits })
-        }
-        "propose_lowrank" => {
-            let edit: LowRankEdit = serde_json::from_value(args.clone()).ok()?;
-            Some(Proposal::LowRank { edit })
-        }
-        "stop" => Some(Proposal::Stop),
-        _ => None,
-    }
-}
-
 pub fn tool_spec() -> Value {
     json!([
-        tool("read_scan_map", "Read the scan map shortlist", json!({})),
+        tool("read_scan_map", "Read the scan map shortlist and the protected PeakWeights", json!({})),
+        tool("list_protected", "List PeakWeights frozen by --protect-top. Do not edit these.", json!({})),
         tool("inspect", "Inspect a tensor, row, column, or one weight", json!({
             "tensor": {"type": "string"},
             "row": {"type": "integer"},
@@ -65,8 +53,14 @@ pub fn tool_spec() -> Value {
         })),
         tool("activations", "Max activations on the skill probes", json!({})),
         tool("quick_eval", "Score the goal metric and the guard set", json!({})),
-        tool("propose_sparse", "Propose a sparse delta", json!({
-            "edits": {"type": "array"}
+        tool("propose_sparse", "Propose sparse edits. Each edit: {tensor, row, col, value} sets the weight to value, or {tensor, row, col, delta} adds delta to the current weight.", json!({
+            "edits": {"type": "array", "items": {"type": "object", "properties": {
+                "tensor": {"type": "string"},
+                "row": {"type": "integer"},
+                "col": {"type": "integer"},
+                "value": {"type": "number", "description": "new absolute weight"},
+                "delta": {"type": "number", "description": "amount added to the current weight"}
+            }, "required": ["tensor", "row", "col"]}}
         })),
         tool("propose_lowrank", "Propose W = W0 + scale * U V^T", json!({
             "tensor": {"type": "string"},
@@ -78,16 +72,33 @@ pub fn tool_spec() -> Value {
     ])
 }
 
-fn read_map(path: Option<&std::path::Path>) -> Result<Value> {
-    let Some(path) = path else {
-        return Ok(json!({ "error": "no --map was passed" }));
+fn read_map(ctx: &ToolCtx<'_>) -> Result<Value> {
+    let Some(path) = ctx.map_path else {
+        return Ok(json!({
+            "error": "no --map was passed",
+            "protected": protected_json(ctx.protect),
+        }));
     };
     let map = KwsMap::read(path)?;
     Ok(json!({
         "model_sha256": map.model_sha256,
         "weights": map.weights.iter().take(20).collect::<Vec<_>>(),
         "skill_weights": map.skill_weights.iter().take(20).collect::<Vec<_>>(),
+        "protected": protected_json(ctx.protect),
     }))
+}
+
+fn protected_json(protect: &ProtectSet) -> Value {
+    let weights: Vec<Value> = protect
+        .listed()
+        .into_iter()
+        .map(|(tensor, row, col)| json!({"tensor": tensor, "row": row, "col": col}))
+        .collect();
+    json!({
+        "count": weights.len(),
+        "weights": weights,
+        "note": "These PeakWeights are frozen. A proposal that touches one is rejected."
+    })
 }
 
 fn inspect(model: &dyn CausalLm, args: &Value) -> Result<Value> {

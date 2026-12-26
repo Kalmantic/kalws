@@ -100,7 +100,9 @@ kalws surge --model /path/to/Qwen2.5-0.5B \
   --trace surge-trace.jsonl
 ```
 
-The editor may read the scan map, inspect a tensor, row, column, or weight, compute probe activations, propose a sparse delta, propose a rank-r update `W = W0 + scale * U V^T`, and run a quick eval. Each proposal is applied in memory and scored on the dev split. The edit is kept only if the goal metric improves and the guard set does not regress. Otherwise the weights are restored. `--protect-top K` refuses any edit that would change the top K PeakWeights. `--max-iters`, `--max-tokens`, and `--max-usd` stop the loop. Every step is appended to the JSONL trace.
+The editor may read the scan map, list the protected PeakWeights, inspect a tensor, row, column, or weight, compute probe activations, propose a sparse edit, propose a rank-r update `W = W0 + scale * U V^T`, and run a quick eval. A sparse edit is `{tensor, row, col, value}` (absolute weight) or `{tensor, row, col, delta}` (added to the live weight). A malformed proposal is returned to the editor with a reason. Each accepted or rejected proposal is kept in the iteration history and in the JSONL trace, including the editor messages.
+
+Each proposal is applied in memory and scored on the dev split. The goal metric is the mean log-prob of the correct answer tokens. Accuracy on a few items moves in steps that are too coarse for small edits. The edit is kept only if that log-prob improves, guard accuracy holds, and guard PPL stays within 0.5%. Otherwise the weights are restored. `--protect-top K` refuses any edit that would change the top K PeakWeights, and the editor is shown that frozen set. `--max-dev-items` caps how many dev items each iteration scores (`0` means all; the default is 32). `--max-iters`, `--max-tokens`, and `--max-usd` stop the loop.
 
 ```bash
 # Build a zeroing patch from a scan map.
@@ -113,8 +115,8 @@ kalws surge --model /path/to/Qwen2.5-0.5B \
   --patch kalws-patch \
   --output /tmp/patched.safetensors
 
-# Revert needs a folder whose model.safetensors is the patched file.
-kalws surge --model /tmp/patched-model \
+# Revert works from the patched file or from the unpatched base model.
+kalws surge --model /path/to/Qwen2.5-0.5B \
   --patch kalws-patch \
   --revert \
   --output /tmp/reverted.safetensors
@@ -145,9 +147,11 @@ Built-in evals:
 - JSONL multiple-choice and exact-match items in `tasks/math.jsonl` and `tasks/security.jsonl`
 - a guard set of general items in `tasks/guard.jsonl`
 
-The report includes baseline vs patched vs random, per-item rescues and regressions, token rescues and regressions, a Wilson interval for accuracy, a bootstrap interval for perplexity, and an accept or rollback verdict. Thresholds are `--min-goal-delta`, `--max-guard-drop`, and `--max-ppl-increase`. The command prints a human summary and JSON.
+Exact-match items are scored teacher-forced: one forward of `prompt + answer`, correct when every answer token is the model's argmax. That keeps a few hundred GSM8K items CPU-feasible on Qwen2.5-0.5B.
 
-`eval/pride_*.txt` is a public-domain Project Gutenberg excerpt. The task files are original MIT items written for kalws. They are GSM8K-style and security-style questions. They are not copied from GSM8K or MMLU. See `eval/LICENSE.txt` and `tasks/LICENSE.txt`.
+The report includes baseline vs patched vs random, per-item rescues and regressions, token rescues and regressions, a Wilson interval for accuracy, a bootstrap interval for perplexity, and a verdict. An empty patch returns `noop` / `patch made no weight change`. Any other patch returns `accept` or `rollback`. Thresholds are `--min-goal-delta`, `--max-guard-drop`, and `--max-ppl-increase`. The command prints a human summary and JSON.
+
+`eval/pride_*.txt` is a public-domain Project Gutenberg excerpt. `tasks/math.jsonl` is 100 dev + 200 held-out short GSM8K items (MIT, Copyright 2021 OpenAI). `tasks/security.jsonl` and `tasks/guard.jsonl` are original MIT items written for kalws. See `eval/LICENSE.txt` and `tasks/LICENSE.txt`.
 
 ### Editor providers
 
@@ -275,6 +279,7 @@ kalws check --model /agent/models/Qwen2.5-0.5B --patch /tmp/kalws-zero-patch \
 - Held-out PPL: baseline 22.2028, patched 57436.3358, random 22.2010
 - Patched held-out PPL CI [46961.2610, 69721.1710]
 - Held-out task accuracy: baseline 0.500, patched 0.000, random 0.500, n=8
+- These check numbers were measured on the earlier 8-item math set, before the GSM8K import
 - Dev PPL: baseline 19.9689, patched 54651.5389
 - Guard accuracy: baseline 0.333, patched 0.500
 - Item rescues 0, regressions 4
@@ -282,6 +287,19 @@ kalws check --model /agent/models/Qwen2.5-0.5B --patch /tmp/kalws-zero-patch \
 - Verdict: rollback, held-out goal delta -0.5000 missed the threshold
 - Runtime 232s
 - Zeroing that specificity shortlist wrecked the model. Check rejected the patch.
+
+### First live surge
+
+These numbers are from the first live `kalws surge` on Qwen2.5-0.5B, reported after that run. Editor: `anthropic/claude-opus-5.6` via OpenRouter. Map: the no-knockout scan.
+
+1. The editor sent sparse edits with a `delta` field. kalws only read `value`, dropped the proposal, and ended with `stop`.
+2. The accept rule used accuracy on 4 math dev items, which only moves in steps of 0.25, so all 31 proposals were rejected. The goal was then switched to the mean log-prob of the correct answer tokens on the dev items. Accept only if that improves, guard accuracy holds, and guard PPL stays within 0.5%.
+3. With that rule, 28/40 edits were accepted, all on layer 21 `mlp.down_proj` col 567. Dev log-prob moved from -2.7170 to -2.6805. Held-out PPL moved from 22.2028 to 22.2953. Held-out accuracy stayed 0.5 (n=8). Check verdict: rollback. The edits overfit the 4 dev items.
+4. The editor was never told which weights `--protect-top` protects.
+5. `check` on an empty patch returned `accept`.
+6. `revert` read `model.safetensors` from the model folder and failed unless the patched file was in place.
+
+This tree now parses `delta`, uses the continuous log-prob goal, shows the editor the protected set, scores a 100+200 GSM8K subset, returns `noop` for an empty patch, and reverts from the base model or the patched file.
 
 Apply then revert of the zero patch restored the original checkpoint hash:
 
@@ -293,7 +311,8 @@ Apply then revert of the zero patch restored the original checkpoint hash:
 
 - Qwen3.5 is not in published Candle 0.11.1, so this tree still loads Qwen2.5-0.5B
 - A hosted Kalvin/KalGateway chat URL was not confirmed; set `KALVIN_BASE_URL`
-- Live editor demos need a provider key; this run used dry-run and the mock editor
+- Live editor demos need a provider key; this environment still has no OpenRouter or Kalvin key
+- The first live surge overfit 4 math dev items; the larger GSM8K set is in tree, but that live run has not been repeated here
 - Basis / transform search and a looped-transformer backend are outside scan, surge, and check
 
 ## License

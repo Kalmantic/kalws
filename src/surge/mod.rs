@@ -4,13 +4,17 @@ pub mod build;
 mod compose;
 pub mod edit;
 mod edit_loop;
+mod edit_step;
 pub mod goal;
+mod goal_load;
+mod goal_nll;
 pub mod guard;
 mod live;
 pub mod lowrank;
 pub mod manifest;
 pub mod memory;
 mod mock;
+mod parse;
 pub mod patch;
 pub mod proposal;
 mod scalar;
@@ -40,6 +44,7 @@ pub struct SurgeArgs {
     pub mock_editor: bool,
     pub trace: Option<PathBuf>,
     pub max_eval_tokens: usize,
+    pub max_dev_items: usize,
     pub metal: bool,
 }
 
@@ -63,6 +68,7 @@ pub fn run_surge(args: SurgeArgs) -> Result<()> {
                 .unwrap_or_else(|| PathBuf::from("surge-trace.jsonl")),
             output: args.output.unwrap_or_else(|| PathBuf::from("kalws-patch")),
             max_eval_tokens: args.max_eval_tokens,
+            max_dev_items: args.max_dev_items,
             metal: args.metal,
         });
     }

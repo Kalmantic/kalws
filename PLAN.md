@@ -2,7 +2,7 @@
 
 Remaining work for kalws scan, surge, check, editor providers, and `kalws mcp`.
 
-Status after this run: the acceptance commands below were executed. See README for the measured numbers.
+Status after this run: the acceptance commands below were executed, including the live-surge follow-up in section 9. See README for the measured numbers.
 
 Each item stays open until it has a passing test and a real run whose output was inspected.
 Qwen2.5-0.5B lives at `/agent/models/Qwen2.5-0.5B` unless `KALWS_MODEL` is set.
@@ -108,6 +108,30 @@ Acceptance:
 - Both agent docs exist and name the verify command
 - README has no stub or TODO language for scan, surge, or check
 - README numbers match the inspected runs
+
+## 9. Live surge follow-up
+
+Work:
+- Parse sparse `delta` edits, return malformed proposals to the editor, keep iteration history, and log editor messages
+- Score the surge goal as mean answer-token log-prob; accept only if it improves, guard accuracy holds, and guard PPL stays within 0.5%
+- Show the editor the `--protect-top` PeakWeights and reject a hit with the weight name
+- Replace the 8-item math set with 100 GSM8K dev items and 200 GSM8K held-out items
+- Score exact-match items teacher-forced so the larger set stays CPU-feasible
+- `--max-dev-items` caps the surge dev split
+- Empty patch check returns `noop`
+- Revert works from the base model or the patched checkpoint
+
+Live-run findings that this section closes, with the numbers from that run:
+- 31 proposals rejected under the old 4-item accuracy goal
+- After the log-prob switch: 28/40 edits accepted, all layer 21 `mlp.down_proj` col 567
+- Dev log-prob -2.7170 -> -2.6805
+- Held-out PPL 22.2028 -> 22.2953
+- Held-out accuracy stayed 0.5 (n=8)
+- Check verdict rollback; the edits overfit the 4 dev items
+
+Acceptance:
+- `cargo test --workspace` covers delta parse, the new accept rule, noop verdict, GSM8K counts, and revert from the base model
+- `cargo xtask verify` passes, including empty-patch `noop` and bit-exact revert from the patched file and from the base model
 
 ## 8. Commits
 

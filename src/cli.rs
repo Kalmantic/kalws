@@ -95,6 +95,9 @@ pub enum Command {
         trace: Option<PathBuf>,
         #[arg(long, default_value_t = 256)]
         max_eval_tokens: usize,
+        /// Cap how many dev items each surge iteration scores. 0 means all.
+        #[arg(long, default_value_t = 32)]
+        max_dev_items: usize,
         #[arg(long, default_value_t = false)]
         metal: bool,
     },

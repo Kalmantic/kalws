@@ -1,6 +1,7 @@
 //! Fast end-to-end smoke: scan, mock surge, check, revert, MCP.
 
 mod mcp;
+mod noop;
 mod roundtrip;
 
 use std::fs;
@@ -71,6 +72,8 @@ pub fn run(root: &Path) -> Result<(), String> {
             "2",
             "--max-eval-tokens",
             "32",
+            "--max-dev-items",
+            "8",
             "--output",
             patch.to_str().unwrap(),
             "--trace",
@@ -80,6 +83,9 @@ pub fn run(root: &Path) -> Result<(), String> {
     if !trace.exists() {
         return Err("surge did not write a trace".into());
     }
+
+    // An empty patch must check as a no-op, not as accept.
+    noop::check_empty_patch(root, &bin, &model, &work)?;
 
     // If the mock loop accepted nothing, still exercise apply/revert with a zero patch.
     let hash_patch = if patch_has_tensors(&patch)? {

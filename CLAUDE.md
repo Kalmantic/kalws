@@ -53,4 +53,8 @@ Run verify before every push. Set `KALWS_MODEL` if the checkpoint is not at `/ag
 - Map writes need `&mut KwsMap` so the hash can be filled in.
 - Hash the pretty map file body. Do not re-serialize parsed f64 knockout values; some of them reprint with a different last digit and the hash check fails.
 - Apply/revert must edit checkpoint bytes in place. Reloading through Candle is not bit-exact.
+- Revert accepts either the patched checkpoint or the unpatched base. A third hash is refused.
+- Sparse editor proposals may send `delta` or `value`. Dropping `delta` made the live loop stop.
+- Surge goal is mean answer-token log-prob, not accuracy on a handful of items.
+- An empty patch is `noop`, not `accept`.
 - A hosted Kalvin chat URL was not confirmed. Require `KALVIN_BASE_URL`.

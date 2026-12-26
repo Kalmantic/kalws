@@ -61,7 +61,7 @@ fn roundtrip(model_dir: &std::path::Path, tensor: &str, row: usize, col: usize) 
         "apply must not rewrite the safetensors header"
     );
 
-    // Revert reads model.safetensors from the folder, so stage the patched file.
+    // Revert from the patched file restores the original bytes.
     let edited_dir = model_dir.join("edited");
     std::fs::create_dir_all(&edited_dir).unwrap();
     std::fs::copy(&patched, edited_dir.join("model.safetensors")).unwrap();
@@ -70,4 +70,13 @@ fn roundtrip(model_dir: &std::path::Path, tensor: &str, row: usize, col: usize) 
 
     let restored = std::fs::read(&reverted).unwrap();
     assert_eq!(original, restored, "revert must restore the original bytes");
+
+    // Revert from the unpatched base model is also valid: the output is the base.
+    let from_base = model_dir.join("reverted-from-base.safetensors");
+    revert_patch(model_dir, &patch, &from_base).unwrap();
+    assert_eq!(
+        original,
+        std::fs::read(&from_base).unwrap(),
+        "revert from the base model must keep the original bytes"
+    );
 }

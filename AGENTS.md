@@ -26,4 +26,5 @@ cargo xtask verify
 - Invent KalGateway or Kalvin chat endpoints
 - Commit checkpoints or generated maps and patches
 - Report benchmark numbers that were not measured in the current run
+- Drop sparse `delta` edits, hide the protect set from the editor, or treat an empty patch as accept
 - Use `cargo clippy --all-features` on Linux

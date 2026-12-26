@@ -65,6 +65,7 @@ fn real_main() -> kalws::error::Result<()> {
             mock_editor,
             trace,
             max_eval_tokens,
+            max_dev_items,
             metal,
         } => {
             run_surge(SurgeArgs {
@@ -85,6 +86,7 @@ fn real_main() -> kalws::error::Result<()> {
                 mock_editor,
                 trace,
                 max_eval_tokens,
+                max_dev_items,
                 metal,
             })?;
         }

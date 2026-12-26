@@ -82,7 +82,12 @@ fn plan_edits(bytes: &[u8], patch: &LoadedPatch, dir: &Direction) -> Result<Vec<
     let st = safetensors::SafeTensors::deserialize(bytes)
         .map_err(|e| KalwsError::msg(format!("safetensors: {e}")))?;
     let mut planned = Vec::new();
-    for (meta, delta) in patch.manifest.tensors.iter().zip(patch.delta.tensors.iter()) {
+    for (meta, delta) in patch
+        .manifest
+        .tensors
+        .iter()
+        .zip(patch.delta.tensors.iter())
+    {
         if delta.form != "sparse" && delta.form != "lowrank" {
             return Err(KalwsError::msg(format!(
                 "{}: unknown patch form {}",
@@ -98,6 +103,10 @@ fn plan_edits(bytes: &[u8], patch: &LoadedPatch, dir: &Direction) -> Result<Vec<
             .tensor(&delta.name)
             .map_err(|e| KalwsError::msg(format!("patch tensor missing: {}: {e}", delta.name)))?;
         let current_sha = sha256_bytes(view.data());
+        // Revert from the unpatched base is a no-op for this tensor.
+        if matches!(dir, Direction::Revert) && current_sha == meta.base_sha256 {
+            continue;
+        }
         let (expect_before, expect_after, values) = match dir {
             Direction::Apply => (
                 meta.base_sha256.as_str(),
@@ -113,7 +122,9 @@ fn plan_edits(bytes: &[u8], patch: &LoadedPatch, dir: &Direction) -> Result<Vec<
         if current_sha != expect_before {
             let what = match dir {
                 Direction::Apply => "base sha256 mismatch",
-                Direction::Revert => "edited sha256 mismatch; refuse to revert",
+                Direction::Revert => {
+                    "checkpoint is neither the patched tensor nor the base tensor; refuse to revert"
+                }
             };
             return Err(KalwsError::msg(format!("{}: {what}", delta.name)));
         }

@@ -22,6 +22,13 @@ impl ProtectSet {
     pub fn is_empty(&self) -> bool {
         self.keys.is_empty()
     }
+
+    /// Stable list for the editor. HashSet order is not deterministic.
+    pub fn listed(&self) -> Vec<(String, usize, usize)> {
+        let mut out: Vec<_> = self.keys.iter().cloned().collect();
+        out.sort();
+        out
+    }
 }
 
 /// Build the protect set from a map, or by scoring PeakWeights if no map is given.
@@ -51,35 +58,45 @@ pub fn load_protect(
         }
     } else {
         let (peak, _) = find_peak_weights(model, model_dir, protect_top, &[])?;
-        peak.into_iter()
-            .map(|w| (w.tensor, w.row, w.col))
-            .collect()
+        peak.into_iter().map(|w| (w.tensor, w.row, w.col)).collect()
     };
     Ok(ProtectSet {
         keys: weights.into_iter().collect(),
     })
 }
 
-/// True if this proposal would change any protected weight.
-pub fn proposal_touches(model: &dyn CausalLm, proposal: &Proposal, guard: &ProtectSet) -> Result<bool> {
+/// First protected weight this proposal would change, if any.
+pub fn proposal_hit(
+    model: &dyn CausalLm,
+    proposal: &Proposal,
+    guard: &ProtectSet,
+) -> Result<Option<(String, usize, usize)>> {
     if guard.is_empty() {
-        return Ok(false);
+        return Ok(None);
     }
     match proposal {
-        Proposal::Stop => Ok(false),
-        Proposal::Sparse { edits } => Ok(edits.iter().any(|e| sparse_hits(e, guard))),
-        Proposal::LowRank { edit } => lowrank_hits(model, edit, guard),
+        Proposal::Stop => Ok(None),
+        Proposal::Sparse { edits } => Ok(edits.iter().find_map(|e| sparse_hit(e, guard))),
+        Proposal::LowRank { edit } => lowrank_hit(model, edit, guard),
     }
 }
 
-fn sparse_hits(edit: &SparseEdit, guard: &ProtectSet) -> bool {
-    guard.contains(&edit.tensor, edit.row, edit.col)
+fn sparse_hit(edit: &SparseEdit, guard: &ProtectSet) -> Option<(String, usize, usize)> {
+    if guard.contains(&edit.tensor, edit.row, edit.col) {
+        Some((edit.tensor.clone(), edit.row, edit.col))
+    } else {
+        None
+    }
 }
 
-fn lowrank_hits(model: &dyn CausalLm, edit: &LowRankEdit, guard: &ProtectSet) -> Result<bool> {
+fn lowrank_hit(
+    model: &dyn CausalLm,
+    edit: &LowRankEdit,
+    guard: &ProtectSet,
+) -> Result<Option<(String, usize, usize)>> {
     let (rows, cols) = model.tensor_shape(&edit.tensor)?;
-    for (tensor, row, col) in &guard.keys {
-        if tensor != &edit.tensor || *row >= rows || *col >= cols {
+    for (tensor, row, col) in guard.listed() {
+        if tensor != edit.tensor || row >= rows || col >= cols {
             continue;
         }
         let mut delta = 0.0f32;
@@ -89,8 +106,8 @@ fn lowrank_hits(model: &dyn CausalLm, edit: &LowRankEdit, guard: &ProtectSet) ->
             delta += edit.scale * u * v;
         }
         if delta.abs() > 0.0 {
-            return Ok(true);
+            return Ok(Some((tensor, row, col)));
         }
     }
-    Ok(false)
+    Ok(None)
 }

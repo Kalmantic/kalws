@@ -24,24 +24,39 @@ pub fn call_tool(params: &Value) -> Result<Value> {
 
 pub fn tool_list() -> Value {
     json!([
-        tool("scan", "Run kalws scan and return the weight map JSON", json!({
-            "model": {"type": "string"},
-            "top_k": {"type": "integer"},
-            "skill": {"type": "string"},
-            "output": {"type": "string"}
-        }), vec!["model"]),
-        tool("surge", "Run kalws surge: edit loop, apply, revert, or zero patch", json!({
-            "model": {"type": "string"},
-            "goal": {"type": "string"},
-            "patch": {"type": "string"},
-            "from_map": {"type": "string"},
-            "mock_editor": {"type": "boolean"},
-            "editor_provider": {"type": "string"}
-        }), vec!["model"]),
-        tool("check", "Run kalws check and return the held-out report JSON", json!({
-            "model": {"type": "string"},
-            "patch": {"type": "string"}
-        }), vec!["model", "patch"])
+        tool(
+            "scan",
+            "Run kalws scan and return the weight map JSON",
+            json!({
+                "model": {"type": "string"},
+                "top_k": {"type": "integer"},
+                "skill": {"type": "string"},
+                "output": {"type": "string"}
+            }),
+            vec!["model"]
+        ),
+        tool(
+            "surge",
+            "Run kalws surge: edit loop, apply, revert, or zero patch",
+            json!({
+                "model": {"type": "string"},
+                "goal": {"type": "string"},
+                "patch": {"type": "string"},
+                "from_map": {"type": "string"},
+                "mock_editor": {"type": "boolean"},
+                "editor_provider": {"type": "string"}
+            }),
+            vec!["model"]
+        ),
+        tool(
+            "check",
+            "Run kalws check and return the held-out report JSON",
+            json!({
+                "model": {"type": "string"},
+                "patch": {"type": "string"}
+            }),
+            vec!["model", "patch"]
+        )
     ])
 }
 
@@ -91,6 +106,7 @@ fn tool_surge(args: &Value) -> Result<String> {
         mock_editor: args["mock_editor"].as_bool().unwrap_or(true),
         trace: opt_path(args, "trace"),
         max_eval_tokens: args["max_eval_tokens"].as_u64().unwrap_or(128) as usize,
+        max_dev_items: args["max_dev_items"].as_u64().unwrap_or(32) as usize,
         metal: false,
     })?;
     Ok(json!({ "output": output }).to_string())
