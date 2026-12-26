@@ -1,4 +1,37 @@
-Bundled task sets in this folder are original items written for kalws.
-They are GSM8K-style math questions and security or general-knowledge multiple-choice items.
-They are not copied from GSM8K, MMLU, or any other benchmark.
-License: MIT, same as the kalws repository.
+tasks/math.jsonl is a short-question subset of GSM8K
+(Cobbe et al., Training Verifiers to Solve Math Word Problems, 2021).
+GSM8K is MIT-licensed.
+
+MIT License
+
+Copyright (c) 2021 OpenAI
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+Source: https://github.com/openai/grade-school-math
+
+Selection, done by `cargo xtask import-gsm8k`:
+- keep questions of at most 180 characters
+- keep items whose final answer after #### is a plain number
+- take the first 100 matching train items as split=dev
+- take the first 200 matching test items as split=heldout
+- store only the question as the prompt and the numeric final answer
+
+tasks/security.jsonl and tasks/guard.jsonl are original MIT items written for kalws.
+They are not copied from MMLU or other benchmarks.

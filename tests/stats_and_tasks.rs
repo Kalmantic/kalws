@@ -23,8 +23,10 @@ fn bundled_tasks_have_dev_and_heldout_splits() {
     let math = load_jsonl(&root.join("tasks/math.jsonl")).unwrap();
     let security = load_jsonl(&root.join("tasks/security.jsonl")).unwrap();
     let guard = load_jsonl(&root.join("tasks/guard.jsonl")).unwrap();
-    assert!(math.iter().any(|i| i.split == "dev"));
-    assert!(math.iter().any(|i| i.split == "heldout"));
+    assert_eq!(math.iter().filter(|i| i.split == "dev").count(), 100);
+    assert_eq!(math.iter().filter(|i| i.split == "heldout").count(), 200);
+    assert!(math.iter().all(|i| i.kind == "exact"));
+    assert!(math.iter().all(|i| i.prompt.len() <= 180));
     assert!(security.iter().all(|i| i.kind == "mcq"));
     assert!(!guard.is_empty());
     let all = load_task_dir(&root.join("tasks")).unwrap();
