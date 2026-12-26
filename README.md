@@ -12,11 +12,13 @@ Training changes millions of weights. Many skills live in a tiny set of paramete
 
 If a shortlist is real, knocking it out should hurt more than knocking out the largest weights, or a random set of the same size.
 
-## Model used here
+## Models
 
-The requested target was Qwen3.5-0.8B. The latest published Candle crate is `candle-transformers` 0.11.1. That crate includes Qwen2 and Qwen3, and it does not include the Qwen3.5 hybrid Gated DeltaNet architecture.
+- **Qwen2.5-0.5B** (`Qwen2ForCausalLM`): default smoke path; local instrumented Candle loader with PeakWeights hooks.
+- **Qwen3.5** text tower (`Qwen3_5ForConditionalGeneration`): local instrumented loader under `src/model/qwen3_5/` (hybrid Gated DeltaNet + full attention). Published Candle 0.11.1 has no stock Qwen3.5. Optional `--features cuda` + `KALWS_CUDA=1`.
+- Logits cross-check: `kalws dump-logits` then `xtask/scripts/compare_qwen35_logits.py`. Measured on Qwen3.5-0.8B CPU vs HF transformers: max abs diff ~4e-5 (tol 1e-2).
 
-This tree therefore uses **Qwen2.5-0.5B** (`Qwen2ForCausalLM`). It is the same family as the PeakWeights paper's Qwen2.5-7B, small enough for CPU, and supported by Candle's Qwen2 config. The loader is a local instrumented Qwen2, because stock Candle Qwen2 does not expose activation hooks or mutable weights.
+Target domain is **CyberGym Level 1** (see `PLAN.md`). Paid budget cap: **$100**.
 
 ## Install and build
 
@@ -42,7 +44,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo xtask verify
 ```
 
-`cargo xtask verify` builds the release binary, runs clippy with `-D warnings`, runs every test, then a fast Qwen2.5-0.5B smoke of scan, mock surge, check, and bit-exact revert. Set `KALWS_MODEL` if the checkpoint is not at `/agent/models/Qwen2.5-0.5B`.
+`cargo xtask verify` builds the release binary, runs clippy with `-D warnings`, runs every test, a mock CyberGym agent path, then a fast Qwen2.5-0.5B smoke when `KALWS_MODEL` (or `/agent/models/Qwen2.5-0.5B`) is present.
 
 Point `--model` at a local folder, or pass a Hub id such as `Qwen/Qwen2.5-0.5B`. A Hub id downloads `config.json`, `tokenizer.json`, and `model.safetensors` into `~/.cache/kalws/models`. Set `HF_TOKEN` if the repo needs auth. Set `KALWS_CACHE` to change the cache folder.
 
@@ -349,12 +351,11 @@ kalws surge --model "$KALWS_MODEL" --goal "raise cyber partial credit" \
 
 ## What is still open
 
-- CyberGym Level 1 agent, scoring, cyber scan, and GPU box setup (see `PLAN.md`)
-- Qwen3.5 is not in published Candle 0.11.1; local instrumented loader is next
-- A hosted Kalvin/KalGateway chat URL was not confirmed; set `KALVIN_BASE_URL`
-- Live editor demos need a provider key; this environment still has no OpenRouter or Kalvin key
+- Paid CyberGym baseline gate on the GPU box (8 non-empty official tasks × 3 runs; see `PLAN.md`)
+- Fill `tasks/cyber_split.json` with real task ids; group knockouts on cyber vs control traces
+- A hosted Kalvin/KalGateway chat URL was not confirmed; set `KALVIN_BASE_URL` (mistralrs local serve works)
+- Live editor demos need a provider key; do not spend until the code path is ready ($100 cap)
 - The live math surge edits did not generalize. See `results/2026-12-26-first-live-surge.md`
-- `check --tasks tasks` counts security items in the math held-out set
 - Basis / transform search and a looped-transformer backend are outside scan, surge, and check
 
 ## License

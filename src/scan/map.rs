@@ -46,6 +46,7 @@ impl KwsMap {
     pub fn new(
         model_id: String,
         model_sha256: String,
+        architecture: String,
         top_k: usize,
         weights: Vec<CriticalWeight>,
     ) -> Self {
@@ -54,7 +55,7 @@ impl KwsMap {
             tool: "kalws".into(),
             model_id,
             model_sha256,
-            architecture: "qwen2".into(),
+            architecture,
             top_k,
             scoring: "peakweights: |weight| * |max_activation|".into(),
             dummy_input: crate::eval::peakweights_dummy_text(),

@@ -11,6 +11,7 @@ fn map_roundtrip_keeps_hash_and_weight() {
     let mut map = KwsMap::new(
         "Qwen/Qwen2.5-0.5B".into(),
         "abc123".into(),
+        "qwen2".into(),
         1,
         vec![CriticalWeight {
             rank: 1,
@@ -39,6 +40,7 @@ fn map_hash_survives_real_float_roundtrip() {
     let mut map = KwsMap::new(
         "Qwen/Qwen2.5-0.5B".into(),
         "abc123".into(),
+        "qwen2".into(),
         1,
         vec![CriticalWeight {
             rank: 1,
@@ -80,7 +82,7 @@ fn map_hash_survives_real_float_roundtrip() {
 fn map_hash_mismatch_is_rejected() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("demo.kws-map.json");
-    let mut map = KwsMap::new("m".into(), "h".into(), 1, vec![]);
+    let mut map = KwsMap::new("m".into(), "h".into(), "qwen2".into(), 1, vec![]);
     map.write(&path).unwrap();
     let mut text = std::fs::read_to_string(&path).unwrap();
     text = text.replace("\"h\"", "\"changed\"");

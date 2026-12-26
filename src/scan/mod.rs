@@ -55,7 +55,19 @@ pub fn run_scan(args: ScanArgs) -> Result<PathBuf> {
         ));
     }
 
-    let mut map = map::KwsMap::new(args.model.clone(), model_hash, args.top_k, peak.clone());
+    // Label the tower correctly so Qwen3.5 maps are not mistaken for Qwen2.
+    let architecture = if crate::model::is_qwen35_config(&dir)? {
+        "qwen3_5".into()
+    } else {
+        "qwen2".into()
+    };
+    let mut map = map::KwsMap::new(
+        args.model.clone(),
+        model_hash,
+        architecture,
+        args.top_k,
+        peak.clone(),
+    );
 
     if let Some(skill) = &args.skill {
         eprintln!("skill scan: {skill}");
