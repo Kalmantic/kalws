@@ -17,6 +17,7 @@ rust-version = "1.85"
 default = []
 # Optional Apple Metal backend. CPU is the default path.
 metal = ["candle-core/metal", "candle-nn/metal", "candle-transformers/metal"]
+cuda = ["candle-core/cuda", "candle-nn/cuda", "candle-transformers/cuda"]
 
 [dependencies]
 anyhow = "1"

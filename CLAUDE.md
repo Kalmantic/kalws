@@ -33,7 +33,9 @@ Run verify before every push. Set `KALWS_MODEL` if the checkpoint is not at `/ag
 
 ## Model and eval
 
-- Candle 0.11.1 has no published Qwen3.5. Keep the local instrumented loader (Qwen2.5 now; Qwen3.5 text tower next).
+- Candle 0.11.1 has no stock Qwen3.5. Use `src/model/qwen3_5/` (text tower) via `load_causal_lm`.
+- Optional GPU: `cargo build --features cuda` and `KALWS_CUDA=1` for `Device::new_cuda(0)`.
+- Logits cross-check (optional, not CI): `xtask/scripts/compare_qwen35_logits.py` with `MODEL_DIR` and `KALWS_LOGITS_JSON`.
 - Default check text is `eval/pride_dev.txt` and `eval/pride_heldout.txt` until cyber evals land.
 - Surge `--blind` hides the scan map, PeakWeights tools, and `list_protected`.
 - Prefer `propose_rank1` with `mean_input` / `contrast_direction` vector ids over raw low-rank arrays.

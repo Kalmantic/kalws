@@ -15,8 +15,8 @@ use super::vectors::VectorStore;
 use crate::editor::provider_from_name;
 use crate::error::Result;
 use crate::hash::sha256_model_dir;
-use crate::model::qwen2::Qwen2Model;
 use crate::model::select_device;
+use crate::model::load_causal_lm;
 use crate::openrouter::Usage;
 
 /// Inputs for one surge editing run.
@@ -43,7 +43,7 @@ pub struct LoopArgs {
 /// Run the editing loop and write a patch directory of accepted edits.
 pub fn run_loop(args: LoopArgs) -> Result<()> {
     let device = select_device(args.metal)?;
-    let mut model = Qwen2Model::load(&args.model_dir, device)?;
+    let mut model = load_causal_lm(&args.model_dir, device)?;
     let spec = GoalSpec::load(
         args.skill_eval.as_deref(),
         args.max_eval_tokens,
