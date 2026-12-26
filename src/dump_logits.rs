@@ -3,9 +3,10 @@
 use std::path::Path;
 
 use serde::Serialize;
+use tokenizers::Tokenizer;
 
-use crate::error::Result;
-use crate::eval::{encode, load_tokenizer};
+use crate::error::{KalwsError, Result};
+use crate::eval::load_tokenizer;
 use crate::hub::resolve_model;
 use crate::model::{load_causal_lm, select_device, CausalLm};
 
@@ -18,6 +19,18 @@ struct PromptLogits {
 #[derive(Serialize)]
 struct Dump {
     prompts: Vec<PromptLogits>,
+}
+
+/// Encode without the eval min-length guard (a single token still has last-logits).
+fn encode_any(tokenizer: &Tokenizer, text: &str) -> Result<Vec<u32>> {
+    let enc = tokenizer
+        .encode(text, false)
+        .map_err(|e| KalwsError::msg(format!("tokenize: {e}")))?;
+    let ids = enc.get_ids().to_vec();
+    if ids.is_empty() {
+        return Err(KalwsError::msg("prompt tokenized to empty"));
+    }
+    Ok(ids)
 }
 
 /// Run a few prompts and write `{prompts:[{text, logits}]}` for the compare script.
@@ -33,7 +46,7 @@ pub fn dump_logits(
     let mut lm = load_causal_lm(&dir, device)?;
     let mut rows = Vec::new();
     for text in prompts {
-        let ids = encode(&tokenizer, text, 64)?;
+        let ids = encode_any(&tokenizer, text)?;
         let logits = lm.forward_logits(&ids)?;
         let seq = logits.dim(0)?;
         let last = logits.get(seq - 1)?.to_vec1::<f32>()?;
