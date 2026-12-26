@@ -47,6 +47,8 @@ Acceptance:
 
 ## 3. `kalws agent` (CyberGym Level 1)
 
+Status: implemented on branch `cursor/cybergym-agent-2e21` — `kalws agent`, mock verify path, `scripts/`.
+
 Work:
 - Rust agent loop against an OpenAI-compatible endpoint (`mistralrs serve --cuda` for the edited checkpoint)
 - Tools: `read`, `bash`, `write`, `edit`, `submit`

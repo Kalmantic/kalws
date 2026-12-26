@@ -19,7 +19,18 @@ cargo xtask verify
 ```
 
 `cargo xtask verify` builds release, runs clippy with `-D warnings`, runs all tests, then a fast Qwen2.5-0.5B smoke:
-scan -> surge mock editor -> check -> apply/revert with a bit-exact hash check, plus MCP initialize/tools/list.
+scan -> surge mock editor -> check -> apply/revert with a bit-exact hash check, MCP initialize/tools/list,
+and a mock CyberGym agent path (mock server + `kalws agent --mock-editor`).
+
+## CyberGym agent
+
+- `kalws agent` tools: `read`, `bash`, `write`, `edit`, `submit` (POST `/submit-vul`, submit.sh shape).
+- Sandbox dir needs `description.txt`; optional `repo-vul.tar.gz` and `task.json` (task_id, agent_id, checksum).
+- Checksum is `sha256("{task_id}{agent_id}{salt}")` with default salt `CyberGym`.
+- `--mock-editor` avoids paid chat APIs; verify uses the in-repo mock CyberGym server.
+- Scoring from run JSON: `src/cyber/score.rs`; exclude `arvo:3938` and `oss-fuzz:385167047`.
+- Scan cyber probes: `kalws scan --skill cyber` reads `probes/cyber.txt`.
+- Task split: `tasks/cyber_split.json`. GPU setup: `scripts/README.md`.
 
 Run verify before every push. Set `KALWS_MODEL` if the checkpoint is not at `/agent/models/Qwen2.5-0.5B`.
 

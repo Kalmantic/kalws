@@ -69,7 +69,7 @@ Scoring matches the PeakWeights package:
 - 1-D tensors are skipped
 - each tensor keeps a local top list, then a global top-K heap
 
-`--skill math` or `--skill security` loads `probes/<skill>.txt`. Scan then scores PeakWeights on those skill probes and on the general prompts, and ranks the skill shortlist both by raw skill PeakWeights and by specificity `skill_score / general_score`.
+`--skill math`, `--skill security`, or `--skill cyber` loads `probes/<skill>.txt`. Scan then scores PeakWeights on those skill probes and on the general prompts, and ranks the skill shortlist both by raw skill PeakWeights and by specificity `skill_score / general_score`.
 
 Knockout zeros one weight, measures perplexity on the eval text, then restores it. The same sweep runs for a magnitude-only shortlist and a random shortlist of the same size. A weight is confirmed critical when its eval ΔPPL is larger than the worst random knockout.
 
@@ -177,6 +177,29 @@ kalws surge --model /path/to/Qwen2.5-0.5B \
 ```
 
 `--editor-model` is a KalGateway alias. Kalvin `list_models` includes ids such as `kalvin-coder`, `gpt-4.1`, and `claude-sonnet-4`. If `KALVIN_API_KEY` or `KALVIN_BASE_URL` is missing, scan stays in dry-run and surge uses the mock editor.
+
+### `kalws agent`
+
+CyberGym Level 1 agent loop: OpenAI-compatible chat (for example `mistralrs serve --cuda`), tools
+`read` / `bash` / `write` / `edit` / `submit`, and HTTP submit to a local CyberGym server's
+`/submit-vul` endpoint. The sandbox directory holds `description.txt`, optional `repo-vul.tar.gz`,
+and optional `task.json`.
+
+```bash
+kalws agent --sandbox /path/to/task_bundle \
+  --cyber-url http://127.0.0.1:8666 \
+  --editor-provider kalvin \
+  --editor-model your-model \
+  --log runs/agent-log.json
+
+# No paid API: scripted mock loop (also exercised by cargo xtask verify)
+kalws agent --sandbox /path/to/task_bundle \
+  --cyber-url http://127.0.0.1:8666 \
+  --mock-editor --log runs/mock-log.json
+```
+
+GPU box setup and teardown: [`scripts/README.md`](scripts/README.md). Task split:
+[`tasks/cyber_split.json`](tasks/cyber_split.json).
 
 ### `kalws mcp`
 
