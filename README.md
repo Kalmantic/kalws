@@ -220,6 +220,10 @@ src/check/              held-out comparison and verdict
 
 Knockout runs one edit at a time on a single loaded model. PeakWeights row scoring is parallel. Long perplexity evals are scored in 256-token windows.
 
+## Results
+
+The first live surge is written up in [`results/2026-12-26-first-live-surge.md`](results/2026-12-26-first-live-surge.md). The pipeline applied, scored, and rolled back the edits. The edits did not generalize. Raw check reports are in `results/2026-12-26/`.
+
 ## Measured results
 
 These numbers come from this tree on Qwen2.5-0.5B at `/agent/models/Qwen2.5-0.5B`.
@@ -288,19 +292,6 @@ kalws check --model /agent/models/Qwen2.5-0.5B --patch /tmp/kalws-zero-patch \
 - Runtime 232s
 - Zeroing that specificity shortlist wrecked the model. Check rejected the patch.
 
-### First live surge
-
-These numbers are from the first live `kalws surge` on Qwen2.5-0.5B, reported after that run. Editor: `anthropic/claude-opus-5.6` via OpenRouter. Map: the no-knockout scan.
-
-1. The editor sent sparse edits with a `delta` field. kalws only read `value`, dropped the proposal, and ended with `stop`.
-2. The accept rule used accuracy on 4 math dev items, which only moves in steps of 0.25, so all 31 proposals were rejected. The goal was then switched to the mean log-prob of the correct answer tokens on the dev items. Accept only if that improves, guard accuracy holds, and guard PPL stays within 0.5%.
-3. With that rule, 28/40 edits were accepted, all on layer 21 `mlp.down_proj` col 567. Dev log-prob moved from -2.7170 to -2.6805. Held-out PPL moved from 22.2028 to 22.2953. Held-out accuracy stayed 0.5 (n=8). Check verdict: rollback. The edits overfit the 4 dev items.
-4. The editor was never told which weights `--protect-top` protects.
-5. `check` on an empty patch returned `accept`.
-6. `revert` read `model.safetensors` from the model folder and failed unless the patched file was in place.
-
-This tree now parses `delta`, uses the continuous log-prob goal, shows the editor the protected set, scores a 100+200 GSM8K subset, returns `noop` for an empty patch, and reverts from the base model or the patched file.
-
 Apply then revert of the zero patch restored the original checkpoint hash:
 
 - original `88c142557820ccad55bb59756bfcfcf891de9cc6202816bd346445188a0ed342`
@@ -312,7 +303,8 @@ Apply then revert of the zero patch restored the original checkpoint hash:
 - Qwen3.5 is not in published Candle 0.11.1, so this tree still loads Qwen2.5-0.5B
 - A hosted Kalvin/KalGateway chat URL was not confirmed; set `KALVIN_BASE_URL`
 - Live editor demos need a provider key; this environment still has no OpenRouter or Kalvin key
-- The first live surge overfit 4 math dev items; the larger GSM8K set is in tree, but that live run has not been repeated here
+- The live surge edits did not generalize. See `results/2026-12-26-first-live-surge.md`
+- `check --tasks tasks` counts security items in the math held-out set
 - Basis / transform search and a looped-transformer backend are outside scan, surge, and check
 
 ## License

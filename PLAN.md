@@ -4,6 +4,8 @@ Remaining work for kalws scan, surge, check, editor providers, and `kalws mcp`.
 
 Status after this run: the acceptance commands below were executed, including the live-surge follow-up in section 9. See README for the measured numbers.
 
+The first live surge is a negative result. The pipeline applied, scored, and rolled back the edits, and revert stayed bit-exact, but the edits did not generalize. Round 1 accepted 28/40 edits on the old 8-item math set; dev log-prob moved from -2.7170 to -2.6805, held-out PPL from 22.2028 to 22.2953, and check rolled back. Round 2, after `21f08f8`, accepted 16/24 edits on the GSM8K subset; dev log-prob moved from -4.210462 to -4.177545, held-out PPL from 22.2028 to 22.2760, held-out accuracy stayed 0.0147, and check rolled back. Total OpenRouter spend was $12.24. The write-up is `results/2026-12-26-first-live-surge.md`. Check still counts security items in the math held-out set.
+
 Each item stays open until it has a passing test and a real run whose output was inspected.
 Qwen2.5-0.5B lives at `/agent/models/Qwen2.5-0.5B` unless `KALWS_MODEL` is set.
 No OpenRouter or Kalvin key is set in this environment, so live editor calls stay in dry-run or mock mode.
@@ -132,6 +134,7 @@ Live-run findings that this section closes, with the numbers from that run:
 Acceptance:
 - `cargo test --workspace` covers delta parse, the new accept rule, noop verdict, GSM8K counts, and revert from the base model
 - `cargo xtask verify` passes, including empty-patch `noop` and bit-exact revert from the patched file and from the base model
+- The live-run note is `results/2026-12-26-first-live-surge.md`, with raw reports in `results/2026-12-26/`
 
 ## 8. Commits
 
