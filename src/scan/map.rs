@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::knockout::ShortlistReport;
+use super::knockout::{ShortlistReport, SkillKnockoutReport};
 use super::peakweights::CriticalWeight;
 use super::skill::SkillWeight;
 use crate::error::Result;
@@ -40,6 +40,8 @@ pub struct KnockoutBlock {
     pub baseline_ppl: f64,
     pub eval_tokens: usize,
     pub reports: Vec<ShortlistReport>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skill_knockout: Option<SkillKnockoutReport>,
 }
 
 impl KwsMap {

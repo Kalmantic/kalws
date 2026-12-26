@@ -31,12 +31,36 @@ pub fn skill_probe_path(skill: &str, probe: Option<&std::path::Path>) -> std::pa
     std::path::PathBuf::from(format!("probes/{skill}.txt"))
 }
 
-/// Score PeakWeights on skill probes and rank by skill_score / general_score.
+/// Resolve control prompts: explicit `--control-probe`, `probes/code.txt` for cyber, else generic.
+pub fn resolve_control_probes(
+    skill: &str,
+    control_probe: Option<&std::path::Path>,
+) -> Result<Vec<String>> {
+    if let Some(path) = control_probe {
+        if !path.exists() {
+            return Err(KalwsError::msg(format!(
+                "control probe file not found: {}",
+                path.display()
+            )));
+        }
+        return read_lines(path);
+    }
+    if skill == "cyber" {
+        let code = std::path::Path::new("probes/code.txt");
+        if code.exists() {
+            return read_lines(code);
+        }
+    }
+    Ok(default_generic_prompts())
+}
+
+/// Score PeakWeights on skill probes and rank by skill_score / control_score.
 pub fn rank_skill_weights(
     model: &mut dyn CausalLm,
     model_dir: &std::path::Path,
     skill: &str,
     probe: Option<&std::path::Path>,
+    control_probe: Option<&std::path::Path>,
     top_k: usize,
 ) -> Result<(Vec<SkillWeight>, Vec<CriticalWeight>)> {
     let path = skill_probe_path(skill, probe);
@@ -47,7 +71,8 @@ pub fn rank_skill_weights(
         )));
     }
     let probes = read_lines(&path)?;
-    let general = capture_prompts(model, model_dir, &default_generic_prompts(), 64)?;
+    let control = resolve_control_probes(skill, control_probe)?;
+    let general = capture_prompts(model, model_dir, &control, 64)?;
     let skill_cap = capture_prompts(model, model_dir, &probes, 64)?;
     let skill_top = rank_from_capture(model, &skill_cap, top_k)?;
 

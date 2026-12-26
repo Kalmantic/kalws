@@ -6,6 +6,7 @@ Rust only (CyberGym's Python server is the external referee). Keep the Kalvin pr
 
 Status on `main`: rank-one / blind / compare rebuilt; CyberGym agent + scoring + GPU scripts merged;
 Qwen3.5 text-tower loader merged. CPU logits vs HF on Qwen3.5-0.8B: max abs diff ~4e-5 (tol 1e-2).
+Selected experiment pairing: **target model `Qwen/Qwen3.5-4B`** (fallback `Qwen/Qwen3.5-9B` on the same loader), **surge editor `z-ai/glm-5.3`** (OpenRouter).
 No paid runs yet. First live math surge remains a negative result (`results/2026-12-26-first-live-surge.md`).
 
 ## 0. Verify loop (always on)

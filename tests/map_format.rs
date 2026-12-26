@@ -1,6 +1,6 @@
 //! Map files are JSON, hashed, and carry the model hash.
 
-use kalws::scan::knockout::{KnockoutResult, ShortlistReport};
+use kalws::scan::knockout::{KnockoutResult, ShortlistReport, SkillKnockoutReport};
 use kalws::scan::map::{KnockoutBlock, KwsMap};
 use kalws::scan::peakweights::CriticalWeight;
 
@@ -72,10 +72,23 @@ fn map_hash_survives_real_float_roundtrip() {
                 confirmed_critical: true,
             }],
         }],
+        skill_knockout: Some(SkillKnockoutReport {
+            skill: "cyber".into(),
+            weights_zeroed: 50,
+            skill_baseline_ppl: 14.25,
+            skill_delta_ppl: 9.876543210987654,
+            control_baseline_ppl: 11.5,
+            control_delta_ppl: 0.123456789012345,
+            random_skill_delta_ppl: 0.01,
+            random_control_delta_ppl: 0.02,
+        }),
     });
     map.write(&path).unwrap();
     let loaded = KwsMap::read(&path).unwrap();
     assert_eq!(loaded.map_sha256, map.map_sha256);
+    let sk = loaded.knockout.unwrap().skill_knockout.unwrap();
+    assert_eq!(sk.skill, "cyber");
+    assert_eq!(sk.weights_zeroed, 50);
 }
 
 #[test]

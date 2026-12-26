@@ -170,4 +170,7 @@ pub fn compare_shortlists(
 }
 
 use super::knockout_ops::{group_knockout, summarize};
-pub use super::knockout_ops::{knockout_neuron, parallel_ids};
+pub use super::knockout_ops::{
+    knockout_neuron, parallel_ids, skill_group_knockout, skill_weights_to_critical,
+    SkillGroupArgs, SkillKnockoutReport,
+};

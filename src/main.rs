@@ -19,34 +19,12 @@ fn real_main() -> kalws::error::Result<()> {
     let cli = Cli::parse();
     match cli.command {
         Command::Scan {
-            model,
-            top_k,
-            output,
-            eval_text,
-            probe,
-            skill,
-            knockout,
-            agent,
-            dry_run,
-            editor_model,
-            editor_provider,
-            max_tokens,
-            metal,
+            model, top_k, output, eval_text, probe, control_probe, skill,
+            knockout, agent, dry_run, editor_model, editor_provider, max_tokens, metal,
         } => {
             run_scan(ScanArgs {
-                model,
-                top_k,
-                output,
-                eval_text,
-                probe,
-                skill,
-                knockout,
-                agent,
-                dry_run,
-                editor_model,
-                editor_provider,
-                max_tokens,
-                metal,
+                model, top_k, output, eval_text, probe, control_probe, skill,
+                knockout, agent, dry_run, editor_model, editor_provider, max_tokens, metal,
             })?;
         }
         Command::Surge {
@@ -167,6 +145,13 @@ fn real_main() -> kalws::error::Result<()> {
                 log_path: log,
                 reference_crash_site,
             })?;
+        }
+        Command::ScoreCyber {
+            runs_dir,
+            split,
+            output,
+        } => {
+            kalws::cyber::run_score_cyber(&runs_dir, split.as_deref(), output.as_deref())?;
         }
         Command::DumpLogits {
             model,

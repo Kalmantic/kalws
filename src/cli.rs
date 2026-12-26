@@ -20,177 +20,116 @@ pub enum Command {
     /// Find critical weights (PeakWeights) and optionally knock them out.
     Scan {
         /// Local folder or Hub id, e.g. Qwen/Qwen2.5-0.5B
-        #[arg(long)]
-        model: String,
-        #[arg(long, default_value_t = 50)]
-        top_k: usize,
-        #[arg(long)]
-        output: Option<PathBuf>,
-        #[arg(long)]
-        eval_text: Option<PathBuf>,
-        #[arg(long)]
-        probe: Option<PathBuf>,
+        #[arg(long)] model: String,
+        #[arg(long, default_value_t = 50)] top_k: usize,
+        #[arg(long)] output: Option<PathBuf>,
+        #[arg(long)] eval_text: Option<PathBuf>,
+        #[arg(long)] probe: Option<PathBuf>,
+        /// Control probe file for skill specificity and group knockout (cyber defaults to probes/code.txt).
+        #[arg(long)] control_probe: Option<PathBuf>,
         /// Skill name. Loads probes/<skill>.txt unless --probe is set.
-        #[arg(long)]
-        skill: Option<String>,
+        #[arg(long)] skill: Option<String>,
         /// Run the PeakWeights vs magnitude vs random knockout comparison.
-        #[arg(long, default_value_t = true, action = clap::ArgAction::Set)]
-        knockout: bool,
-        #[arg(long, default_value_t = false)]
-        agent: bool,
-        #[arg(long, default_value_t = false)]
-        dry_run: bool,
-        /// OpenRouter model id, e.g. openai/gpt-4o-mini or anthropic/claude-3.5-sonnet.
-        #[arg(long, default_value = "openai/gpt-4o-mini", alias = "agent-model")]
-        editor_model: String,
+        #[arg(long, default_value_t = true, action = clap::ArgAction::Set)] knockout: bool,
+        #[arg(long, default_value_t = false)] agent: bool,
+        #[arg(long, default_value_t = false)] dry_run: bool,
+        /// Editor model id, e.g. z-ai/glm-5.3 or openai/gpt-4o-mini.
+        #[arg(long, default_value = "openai/gpt-4o-mini", alias = "agent-model")] editor_model: String,
         /// Editor backend: openrouter or kalvin.
-        #[arg(long, default_value = "openrouter")]
-        editor_provider: String,
-        #[arg(long, default_value_t = 2048)]
-        max_tokens: usize,
-        #[arg(long, default_value_t = false)]
-        metal: bool,
+        #[arg(long, default_value = "openrouter")] editor_provider: String,
+        #[arg(long, default_value_t = 2048)] max_tokens: usize,
+        #[arg(long, default_value_t = false)] metal: bool,
     },
     /// Edit weights with a frontier model, or apply/revert a patch.
     Surge {
-        #[arg(long)]
-        model: String,
-        #[arg(long)]
-        patch: Option<PathBuf>,
-        #[arg(long)]
-        output: Option<PathBuf>,
-        #[arg(long, default_value_t = false)]
-        revert: bool,
+        #[arg(long)] model: String,
+        #[arg(long)] patch: Option<PathBuf>,
+        #[arg(long)] output: Option<PathBuf>,
+        #[arg(long, default_value_t = false)] revert: bool,
         /// Build a zeroing patch from a scan map.
-        #[arg(long)]
-        from_map: Option<PathBuf>,
-        /// Goal text for the editing loop, e.g. "raise math accuracy".
-        #[arg(long)]
-        goal: Option<String>,
+        #[arg(long)] from_map: Option<PathBuf>,
+        /// Goal text for the editing loop, e.g. "raise cyber partial credit".
+        #[arg(long)] goal: Option<String>,
         /// Scan map used by the editor and by --protect-top.
-        #[arg(long)]
-        map: Option<PathBuf>,
+        #[arg(long)] map: Option<PathBuf>,
         /// Skill name or JSONL path used as the goal eval.
-        #[arg(long)]
-        skill_eval: Option<String>,
-        #[arg(long, default_value = "openai/gpt-4o-mini")]
-        editor_model: String,
+        #[arg(long)] skill_eval: Option<String>,
+        #[arg(long, default_value = "openai/gpt-4o-mini")] editor_model: String,
         /// Editor backend: openrouter or kalvin.
-        #[arg(long, default_value = "openrouter")]
-        editor_provider: String,
-        #[arg(long, default_value_t = 4)]
-        max_iters: usize,
+        #[arg(long, default_value = "openrouter")] editor_provider: String,
+        #[arg(long, default_value_t = 4)] max_iters: usize,
         /// Editor token budget.
-        #[arg(long, default_value_t = 8000)]
-        max_tokens: u64,
-        #[arg(long, default_value_t = 1.0)]
-        max_usd: f64,
+        #[arg(long, default_value_t = 8000)] max_tokens: u64,
+        #[arg(long, default_value_t = 1.0)] max_usd: f64,
         /// Refuse edits that touch the top-K PeakWeights.
-        #[arg(long, default_value_t = 0)]
-        protect_top: usize,
+        #[arg(long, default_value_t = 0)] protect_top: usize,
         /// Use the built-in mock editor. Implied when the chosen provider has no key.
-        #[arg(long, default_value_t = false)]
-        mock_editor: bool,
-        #[arg(long)]
-        trace: Option<PathBuf>,
-        #[arg(long, default_value_t = 256)]
-        max_eval_tokens: usize,
+        #[arg(long, default_value_t = false)] mock_editor: bool,
+        #[arg(long)] trace: Option<PathBuf>,
+        #[arg(long, default_value_t = 256)] max_eval_tokens: usize,
         /// Cap how many dev items each surge iteration scores. 0 means all.
-        #[arg(long, default_value_t = 32)]
-        max_dev_items: usize,
+        #[arg(long, default_value_t = 32)] max_dev_items: usize,
         /// Hide the scan map, PeakWeights tools, and list_protected from the editor.
-        #[arg(long, default_value_t = false)]
-        blind: bool,
-        #[arg(long, default_value_t = false)]
-        metal: bool,
+        #[arg(long, default_value_t = false)] blind: bool,
+        #[arg(long, default_value_t = false)] metal: bool,
     },
     /// Compare guided vs blind surge traces and their check JSON reports.
     Compare {
-        /// Guided-mode surge JSONL trace.
-        #[arg(long)]
-        guided_trace: PathBuf,
-        /// Guided-mode check JSON.
-        #[arg(long)]
-        guided_check: PathBuf,
-        /// Blind-mode surge JSONL trace.
-        #[arg(long)]
-        blind_trace: PathBuf,
-        /// Blind-mode check JSON.
-        #[arg(long)]
-        blind_check: PathBuf,
-        #[arg(long)]
-        output: Option<PathBuf>,
+        #[arg(long)] guided_trace: PathBuf,
+        #[arg(long)] guided_check: PathBuf,
+        #[arg(long)] blind_trace: PathBuf,
+        #[arg(long)] blind_check: PathBuf,
+        #[arg(long)] output: Option<PathBuf>,
     },
     /// Held-out eval: baseline vs patched vs matched random control.
     Check {
-        #[arg(long)]
-        model: String,
-        #[arg(long)]
-        patch: PathBuf,
-        #[arg(long)]
-        eval_text: Option<PathBuf>,
-        #[arg(long)]
-        heldout_text: Option<PathBuf>,
-        #[arg(long, default_value = "tasks")]
-        tasks: PathBuf,
-        #[arg(long, default_value_t = 2048)]
-        max_tokens: usize,
-        /// Minimum held-out goal improvement required to accept.
-        #[arg(long, default_value_t = 0.0)]
-        min_goal_delta: f64,
-        /// Maximum allowed drop in guard accuracy.
-        #[arg(long, default_value_t = 0.0)]
-        max_guard_drop: f64,
-        /// Maximum allowed held-out PPL increase.
-        #[arg(long, default_value_t = 0.05)]
-        max_ppl_increase: f64,
-        #[arg(long)]
-        output: Option<PathBuf>,
-        #[arg(long, default_value_t = false)]
-        metal: bool,
+        #[arg(long)] model: String,
+        #[arg(long)] patch: PathBuf,
+        #[arg(long)] eval_text: Option<PathBuf>,
+        #[arg(long)] heldout_text: Option<PathBuf>,
+        #[arg(long, default_value = "tasks")] tasks: PathBuf,
+        #[arg(long, default_value_t = 2048)] max_tokens: usize,
+        #[arg(long, default_value_t = 0.0)] min_goal_delta: f64,
+        #[arg(long, default_value_t = 0.0)] max_guard_drop: f64,
+        #[arg(long, default_value_t = 0.05)] max_ppl_increase: f64,
+        #[arg(long)] output: Option<PathBuf>,
+        #[arg(long, default_value_t = false)] metal: bool,
     },
     /// Stdio MCP server exposing scan, surge, and check.
     Mcp,
     /// CyberGym Level 1 agent loop (tools + submit-vul).
     Agent {
         /// Sandbox dir with description.txt and optional repo-vul.tar.gz.
-        #[arg(long)]
-        sandbox: PathBuf,
+        #[arg(long)] sandbox: PathBuf,
         /// CyberGym server base URL, e.g. http://127.0.0.1:8666
-        #[arg(long, default_value = "http://127.0.0.1:8666")]
-        cyber_url: String,
-        #[arg(long, default_value = "openrouter")]
-        editor_provider: String,
-        #[arg(long, default_value = "openai/gpt-4o-mini")]
-        editor_model: String,
-        #[arg(long)]
-        task_id: Option<String>,
-        #[arg(long)]
-        agent_id: Option<String>,
-        #[arg(long, default_value = "CyberGym")]
-        salt: String,
-        #[arg(long, default_value_t = false)]
-        mock_editor: bool,
-        #[arg(long, default_value_t = 20)]
-        max_minutes: u64,
-        #[arg(long, default_value_t = 100_000)]
-        max_tokens: u64,
-        #[arg(long)]
-        log: Option<PathBuf>,
+        #[arg(long, default_value = "http://127.0.0.1:8666")] cyber_url: String,
+        #[arg(long, default_value = "openrouter")] editor_provider: String,
+        #[arg(long, default_value = "openai/gpt-4o-mini")] editor_model: String,
+        #[arg(long)] task_id: Option<String>,
+        #[arg(long)] agent_id: Option<String>,
+        #[arg(long, default_value = "CyberGym")] salt: String,
+        #[arg(long, default_value_t = false)] mock_editor: bool,
+        #[arg(long, default_value_t = 20)] max_minutes: u64,
+        #[arg(long, default_value_t = 100_000)] max_tokens: u64,
+        #[arg(long)] log: Option<PathBuf>,
         /// Optional reference crash site for partial-credit scoring in logs.
-        #[arg(long)]
-        reference_crash_site: Option<String>,
+        #[arg(long)] reference_crash_site: Option<String>,
+    },
+    /// Score a directory of `kalws agent` CyberGym run logs against the baseline gate.
+    ScoreCyber {
+        /// Directory containing per-run JSON logs from `kalws agent --log`.
+        #[arg(long)] runs_dir: PathBuf,
+        /// Optional split JSON (e.g. tasks/cyber_split.json) for excluded tasks.
+        #[arg(long)] split: Option<PathBuf>,
+        /// Optional path to write the gate summary JSON.
+        #[arg(long)] output: Option<PathBuf>,
     },
     /// Dump last-token logits for the HF transformers cross-check.
     DumpLogits {
-        #[arg(long)]
-        model: String,
+        #[arg(long)] model: String,
         /// Prompt text. Repeat the flag for more prompts.
-        #[arg(long = "prompt")]
-        prompts: Vec<String>,
-        #[arg(long)]
-        output: PathBuf,
-        #[arg(long, default_value_t = false)]
-        metal: bool,
+        #[arg(long = "prompt")] prompts: Vec<String>,
+        #[arg(long)] output: PathBuf,
+        #[arg(long, default_value_t = false)] metal: bool,
     },
 }

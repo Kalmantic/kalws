@@ -71,6 +71,7 @@ fn tool_scan(args: &Value) -> Result<String> {
         output: Some(output),
         eval_text: opt_path(args, "eval_text"),
         probe: opt_path(args, "probe"),
+        control_probe: opt_path(args, "control_probe"),
         skill: args["skill"].as_str().map(|s| s.to_string()),
         knockout: args["knockout"].as_bool().unwrap_or(false),
         agent: args["agent"].as_bool().unwrap_or(false),

@@ -87,3 +87,48 @@ fn gemini_fixture_usage_has_cost() {
     assert_eq!(acc.completion_tokens, 48);
     assert!((acc.usd - 0.0021).abs() < 1e-9);
 }
+
+#[test]
+fn glm53_openrouter_propose_rank1_fixture() {
+    let fixture = json!({
+        "id": "gen-glm-53",
+        "model": "z-ai/glm-5.3",
+        "choices": [{
+            "index": 0,
+            "finish_reason": "tool_calls",
+            "message": {
+                "role": "assistant",
+                "content": null,
+                "tool_calls": [{
+                    "id": "call_glm_rank1",
+                    "type": "function",
+                    "function": {
+                        "name": "propose_rank1",
+                        "arguments": "{\"edits\":[{\"tensor\":\"model.layers.3.mlp.down_proj.weight\",\"u_id\":\"v0\",\"v_id\":\"v1\",\"scale\":0.02}]}"
+                    }
+                }]
+            }
+        }],
+        "usage": { "prompt_tokens": 900, "completion_tokens": 64, "cost": 0.0014 }
+    });
+    let call = &fixture["choices"][0]["message"]["tool_calls"][0];
+    let args: serde_json::Value =
+        serde_json::from_str(call["function"]["arguments"].as_str().unwrap()).unwrap();
+    let mut store = VectorStore::default();
+    store.insert(vec![0.5, 0.5]);
+    store.insert(vec![1.0, -1.0]);
+    let proposal = parse_proposal_with(None, Some(&store), "propose_rank1", &args)
+        .unwrap()
+        .unwrap();
+    match proposal {
+        kalws::surge::proposal::Proposal::Rank1 { edits } => {
+            assert_eq!(edits[0].tensor, "model.layers.3.mlp.down_proj.weight");
+            assert!((edits[0].scale - 0.02).abs() < 1e-6);
+        }
+        other => panic!("expected rank1, got {other:?}"),
+    }
+    let mut acc = kalws::openrouter::Usage::default();
+    acc.add_response(&fixture);
+    assert_eq!(acc.total_tokens(), 964);
+    assert!((acc.usd - 0.0014).abs() < 1e-9);
+}

@@ -133,44 +133,66 @@ fn run_bash(sandbox: &Sandbox, command: &str) -> Result<Value> {
     }))
 }
 
-struct CmdOut {
-    status: std::process::ExitStatus,
-    stdout: String,
-    stderr: String,
-}
+struct CmdOut { status: std::process::ExitStatus, stdout: String, stderr: String }
 
 fn wait_timeout(mut child: std::process::Child, limit: Duration) -> Result<CmdOut> {
+    // Drain pipes on background threads so >64KB output never deadlocks try_wait.
+    let out_h = spawn_reader(child.stdout.take());
+    let err_h = spawn_reader(child.stderr.take());
     let start = std::time::Instant::now();
     loop {
         if let Ok(Some(status)) = child.try_wait() {
-            let stdout = read_stream(child.stdout.take());
-            let stderr = read_stream(child.stderr.take());
             return Ok(CmdOut {
                 status,
-                stdout,
-                stderr,
+                stdout: out_h.join().unwrap_or_default(),
+                stderr: err_h.join().unwrap_or_default(),
             });
         }
         if start.elapsed() > limit {
             let _ = child.kill();
+            let _ = child.wait();
             return Err(KalwsError::msg("bash timed out"));
         }
         std::thread::sleep(Duration::from_millis(50));
     }
 }
 
-fn read_stream<R: std::io::Read>(pipe: Option<R>) -> String {
-    let mut buf = String::new();
-    if let Some(mut p) = pipe {
-        let _ = std::io::Read::read_to_string(&mut p, &mut buf);
-    }
-    buf
+fn spawn_reader<R: std::io::Read + Send + 'static>(
+    pipe: Option<R>,
+) -> std::thread::JoinHandle<String> {
+    std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        if let Some(mut p) = pipe {
+            let _ = std::io::Read::read_to_end(&mut p, &mut buf);
+        }
+        String::from_utf8_lossy(&buf).into_owned()
+    })
 }
 
 fn truncate(s: &str, max: usize) -> String {
     if s.len() <= max {
-        s.to_string()
-    } else {
-        format!("{}…", &s[..max])
+        return s.to_string();
+    }
+    let mut end = max;
+    while end > 0 && !s.is_char_boundary(end) {
+        end -= 1;
+    }
+    format!("{}…", &s[..end])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bash_large_output_does_not_deadlock() {
+        let dir = tempfile::tempdir().unwrap();
+        let ws = dir.path().join("workspace");
+        std::fs::create_dir_all(&ws).unwrap();
+        let sb = Sandbox { root: dir.path().into(), workspace: ws, description: dir.path().join("d.txt") };
+        let v = run_bash(&sb, "yes 0123456789abcdef | head -n 10000").unwrap();
+        assert_eq!(v["exit_code"], 0);
+        assert!(v["stdout"].as_str().unwrap().len() >= 32_000);
+        assert_eq!(truncate("aééé", 2), "a…");
     }
 }

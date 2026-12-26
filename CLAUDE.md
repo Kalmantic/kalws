@@ -29,8 +29,10 @@ and a mock CyberGym agent path (mock server + `kalws agent --mock-editor`).
 - Checksum is `sha256("{task_id}{agent_id}{salt}")` with default salt `CyberGym`.
 - `--mock-editor` avoids paid chat APIs; verify uses the in-repo mock CyberGym server.
 - Scoring from run JSON: `src/cyber/score.rs`; exclude `arvo:3938` and `oss-fuzz:385167047`.
-- Scan cyber probes: `kalws scan --skill cyber` reads `probes/cyber.txt`.
-- Task split: `tasks/cyber_split.json`. GPU setup: `scripts/README.md`.
+- Scan cyber probes: `kalws scan --skill cyber` reads `probes/cyber.txt` and defaults `--control-probe` to `probes/code.txt` when present.
+- Task split: `tasks/cyber_split.json` (8 non-empty official gate tasks) and `tasks/cyber_gate_filter.txt`.
+- Selected pairing: target `Qwen/Qwen3.5-4B` (fallback `Qwen/Qwen3.5-9B`), surge editor `z-ai/glm-5.3` (`--editor-provider openrouter`).
+- GPU setup and baseline gate runner: `scripts/README.md`.
 
 Run verify before every push. Set `KALWS_MODEL` if the checkpoint is not at `/agent/models/Qwen2.5-0.5B`.
 
