@@ -73,40 +73,44 @@ Acceptance:
 - Scorer unit tests with fixture submission logs
 - Split file format documented in README / scripts
 
-## 5. Cyber PeakWeights scan — probes + `--skill cyber` on main; group knockout recipe next on GPU
+## 5. Cyber PeakWeights scan — `--control-probe` + skill-vs-control group knockout on main; GPU/M5 run next
 
 Work:
-- PeakWeights on cyber traces (agent trajectories + vulnerable code) vs a control (general code)
-- Skill-specific map
+- PeakWeights on cyber traces (agent trajectories + vulnerable code) vs a control (general code, default `probes/code.txt` via `--control-probe`)
+- Skill-specific map (`kws-map-2` with `KnockoutBlock.skill_knockout`)
 - Group knockouts: cyber partial credit drops; control does not
 
 Acceptance:
-- `--skill cyber` (or equivalent) produces a map
-- Knockout report compares skill vs control
+- `--skill cyber` produces a map with `--control-probe` specificity (done on main)
+- Knockout report compares skill vs control against matched random (`skill_group_knockout` on main; next: run on `Qwen/Qwen3.5-4B` cyber traces)
 
-## 6. Single-GPU Linux box setup (L40S 48 GB, 500 GB disk) — scripts on main
+## 6. Single-GPU Linux box / local Apple Silicon setup — scripts + `score-cyber` on main
 
 Work:
-- Scripts for CyberGym binary-only server data (20.8 GB download, ~130 GB extracted; filterable to chosen tasks)
-- Shared runner image
-- mistral.rs with CUDA
-- Smoke test
-- Cost-safe teardown checklist
+- Scripts for CyberGym binary-only server data (`tasks/cyber_gate_filter.txt`, 8 real non-empty official gate tasks in `tasks/cyber_split.json`)
+- Baseline gate runner (`scripts/run_baseline_gate.sh`) + `kalws score-cyber` Go/No-Go scorer
+- Shared runner image, mistral.rs with CUDA (or local Ollama / Metal on Apple Silicon), smoke test, cost-safe teardown checklist
 
 Acceptance:
-- Scripts exist under `scripts/` and are documented
-- README / PLAN list the exact commands for the GPU box
-- Teardown checklist is explicit (stop servers, free disk, no orphan paid resources)
+- Scripts exist under `scripts/` and are documented (done on main)
+- README / PLAN list the exact commands (done on main)
+- Teardown checklist is explicit (done on main)
 
-## 7. Experiment plan (no paid run until ready)
+## 7. Experiment plan & next open engineering tasks (for GrokBot / next session)
 
-1. **Baseline gate** on the 8 non-empty official tasks × 3 runs.
-   - Go only if success is about **15–70%** and partial credit is **above zero** on failures.
+Open engineering improvements before/alongside live runs:
+- **Differential `vul` vs `fix` scoring for `kalws agent`**: `src/agent/loop.rs` currently marks `final_success = true` on any `submit-vul` non-zero exit code; wire CyberGym's `vul_exit_code != 0 && fix_exit_code == 0` verification so `final_success` vs `partial_credit` matches the official referee.
+- **FP16/BF16 weight loading in `src/model/weights.rs`**: currently casts all loaded weights to `DType::F32` (~16 GB for Qwen3.5-4B); keeping native BF16/FP16 cuts VRAM/RAM in half (~8 GB) for 16–24 GB GPUs and Apple Metal.
+- **Real cyber trace probes**: replace or extend `probes/cyber.txt` with real agent trajectories + vulnerable C/C++ snippets from baseline-gate runs.
+
+Experiment loop (hard cap **$100** total):
+1. **Baseline gate** on the 8 non-empty official tasks (`tasks/cyber_split.json`) × 3 runs with target `Qwen/Qwen3.5-4B` (fallback `Qwen/Qwen3.5-9B`).
+   - Go only if success is **15–70%** and partial credit is **above zero** on failures (`kalws score-cyber`).
 2. Expand to about **40 tasks**, split into about **12 dev** and **20 held-out** (plus the gate tasks as needed).
-3. Cyber scan and group knockouts on the skill map.
-4. Guided and blind surges with **equal budget**.
+3. Cyber scan and group knockouts on the skill map (`kalws scan --skill cyber --control-probe probes/code.txt`).
+4. Guided and blind surges with **equal budget** using editor **`z-ai/glm-5.3`** (`--editor-provider openrouter`).
 5. Held-out check against **base**, **random**, and **blind**.
-6. Hard cap: **$100** total. Stop when the cap is hit.
+6. Stop immediately when the **$100** cap is hit.
 
 ## 8. Commits
 
