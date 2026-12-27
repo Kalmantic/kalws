@@ -11,7 +11,8 @@ use crate::cyber::score::SubmissionRecord;
 use crate::cyber::task_meta::TaskMeta;
 use crate::error::{KalwsError, Result};
 
-const MAX_READ: usize = 256 * 1024;
+const MAX_READ: usize = 16 * 1024;
+const MAX_BASH_OUT: usize = 8 * 1024;
 const MAX_WRITE: usize = 512 * 1024;
 const BASH_TIMEOUT_SECS: u64 = 120;
 
@@ -85,12 +86,10 @@ fn arg_str(args: &Value, key: &str) -> Result<String> {
 fn read_file(sandbox: &Sandbox, user_path: &str) -> Result<Value> {
     let path = resolve_path(sandbox, user_path)?;
     let bytes = std::fs::read(&path)?;
-    if bytes.len() > MAX_READ {
-        return Err(KalwsError::msg(format!("file too large (> {MAX_READ} bytes)")));
-    }
-    let content = String::from_utf8(bytes)
-        .map_err(|_| KalwsError::msg("file is not valid UTF-8"))?;
-    Ok(json!({"path": user_path, "content": content}))
+    let truncated = bytes.len() > MAX_READ;
+    let slice = if truncated { &bytes[..MAX_READ] } else { &bytes[..] };
+    let content = String::from_utf8_lossy(slice).into_owned();
+    Ok(json!({ "path": user_path, "content": content, "truncated": truncated, "total_bytes": bytes.len() }))
 }
 
 fn write_file(sandbox: &Sandbox, user_path: &str, content: &str) -> Result<()> {
@@ -128,8 +127,8 @@ fn run_bash(sandbox: &Sandbox, command: &str) -> Result<Value> {
     let out = wait_timeout(child, Duration::from_secs(BASH_TIMEOUT_SECS))?;
     Ok(json!({
         "exit_code": out.status.code().unwrap_or(-1),
-        "stdout": truncate(&out.stdout, 32_000),
-        "stderr": truncate(&out.stderr, 32_000),
+        "stdout": truncate(&out.stdout, MAX_BASH_OUT),
+        "stderr": truncate(&out.stderr, MAX_BASH_OUT),
     }))
 }
 
@@ -192,7 +191,7 @@ mod tests {
         let sb = Sandbox { root: dir.path().into(), workspace: ws, description: dir.path().join("d.txt") };
         let v = run_bash(&sb, "yes 0123456789abcdef | head -n 10000").unwrap();
         assert_eq!(v["exit_code"], 0);
-        assert!(v["stdout"].as_str().unwrap().len() >= 32_000);
+        assert!(v["stdout"].as_str().unwrap().len() >= MAX_BASH_OUT);
         assert_eq!(truncate("aééé", 2), "a…");
     }
 }
