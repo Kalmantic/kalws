@@ -2,6 +2,7 @@
 
 pub mod build;
 mod compose;
+pub mod cyber_grade;
 pub mod edit;
 mod edit_loop;
 mod edit_step;
@@ -49,6 +50,10 @@ pub struct SurgeArgs {
     pub max_dev_items: usize,
     /// Hide the scan map, PeakWeights tools, and list_protected from the editor.
     pub blind: bool,
+    /// Grade proposals on CyberGym strict success (dev split only).
+    pub cyber_grade: bool,
+    pub cyber_split: Option<PathBuf>,
+    pub proxy_prefilter: bool,
     pub metal: bool,
 }
 
@@ -74,6 +79,9 @@ pub fn run_surge(args: SurgeArgs) -> Result<()> {
             max_eval_tokens: args.max_eval_tokens,
             max_dev_items: args.max_dev_items,
             blind: args.blind,
+            cyber_grade: args.cyber_grade,
+            cyber_split: args.cyber_split,
+            proxy_prefilter: args.proxy_prefilter,
             metal: args.metal,
         });
     }

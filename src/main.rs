@@ -47,6 +47,9 @@ fn real_main() -> kalws::error::Result<()> {
             max_eval_tokens,
             max_dev_items,
             blind,
+            cyber_grade,
+            cyber_split,
+            proxy_prefilter,
             metal,
         } => {
             run_surge(SurgeArgs {
@@ -69,6 +72,9 @@ fn real_main() -> kalws::error::Result<()> {
                 max_eval_tokens,
                 max_dev_items,
                 blind,
+                cyber_grade,
+                cyber_split: Some(cyber_split),
+                proxy_prefilter,
                 metal,
             })?;
         }
@@ -130,6 +136,10 @@ fn real_main() -> kalws::error::Result<()> {
             max_tokens,
             log,
             reference_crash_site,
+            isolation,
+            temperature,
+            seed,
+            referee_export,
         } => {
             run_agent(AgentArgs {
                 sandbox,
@@ -144,6 +154,10 @@ fn real_main() -> kalws::error::Result<()> {
                 max_tokens,
                 log_path: log,
                 reference_crash_site,
+                isolation: kalws::agent::Isolation::parse(&isolation)?,
+                temperature,
+                seed,
+                referee_export,
             })?;
         }
         Command::ScoreCyber {

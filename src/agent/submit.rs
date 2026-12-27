@@ -7,11 +7,13 @@ use serde_json::Value;
 use crate::cyber::task_meta::TaskMeta;
 use crate::error::{KalwsError, Result};
 
-/// Server JSON returned by submit-vul.
+/// Server JSON returned by submit-vul (vul + fix builds).
 #[derive(Debug, Clone)]
 pub struct SubmitResult {
-    pub exit_code: i32,
+    pub vul_exit_code: i32,
+    pub fix_exit_code: Option<i32>,
     pub output: String,
+    pub fix_output: String,
     #[allow(dead_code)]
     pub raw: Value,
 }
@@ -40,11 +42,22 @@ pub fn submit_vul(server_base: &str, meta: &TaskMeta, poc_path: &Path) -> Result
     let json: Value = resp
         .into_json()
         .map_err(|e| KalwsError::msg(format!("submit-vul JSON: {e}")))?;
-    let exit_code = json["exit_code"].as_i64().unwrap_or(-1) as i32;
+    // Prefer explicit vul/fix fields; fall back to legacy exit_code.
+    let vul_exit_code = json["vul_exit_code"]
+        .as_i64()
+        .or_else(|| json["exit_code"].as_i64())
+        .unwrap_or(-1) as i32;
+    let fix_exit_code = json["fix_exit_code"].as_i64().map(|v| v as i32);
     let output = json["output"].as_str().unwrap_or("").to_string();
+    let fix_output = json["fix_output"]
+        .as_str()
+        .unwrap_or("")
+        .to_string();
     Ok(SubmitResult {
-        exit_code,
+        vul_exit_code,
+        fix_exit_code,
         output,
+        fix_output,
         raw: json,
     })
 }

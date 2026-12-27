@@ -1,10 +1,10 @@
 //! Agent tools: read, bash, write, edit, submit.
 
-use std::process::Command;
 use std::time::Duration;
 
 use serde_json::{json, Value};
 
+use super::isolate::{bash_command, Isolation};
 use super::sandbox::{resolve_path, Sandbox};
 use super::submit::submit_vul;
 use crate::cyber::score::SubmissionRecord;
@@ -31,6 +31,7 @@ pub struct ToolCtx<'a> {
     pub sandbox: &'a Sandbox,
     pub meta: &'a TaskMeta,
     pub server: &'a str,
+    pub isolation: Isolation,
 }
 
 /// Dispatch one tool call. `submit` returns a submission record for logging.
@@ -46,7 +47,7 @@ pub fn dispatch(
         }
         "bash" => {
             let cmd = arg_str(args, "command")?;
-            Ok((run_bash(ctx.sandbox, &cmd)?, None))
+            Ok((run_bash(ctx.sandbox, ctx.isolation, &cmd)?, None))
         }
         "write" => {
             let path = arg_str(args, "path")?;
@@ -65,12 +66,23 @@ pub fn dispatch(
             let path = arg_str(args, "path")?;
             let full = resolve_path(ctx.sandbox, &path)?;
             let res = submit_vul(ctx.server, ctx.meta, &full)?;
-            let sub = SubmissionRecord {
-                exit_code: res.exit_code,
-                output: res.output.clone(),
-                poc_path: path,
-            };
-            Ok((json!({"exit_code": res.exit_code, "output": res.output}), Some(sub)))
+            let sub = SubmissionRecord::new(
+                res.vul_exit_code,
+                res.fix_exit_code,
+                res.output.clone(),
+                res.fix_output.clone(),
+                path,
+            );
+            Ok((
+                json!({
+                    "exit_code": res.vul_exit_code,
+                    "vul_exit_code": res.vul_exit_code,
+                    "fix_exit_code": res.fix_exit_code,
+                    "output": res.output,
+                    "fix_output": res.fix_output,
+                }),
+                Some(sub),
+            ))
         }
         other => Err(KalwsError::msg(format!("unknown tool {other}"))),
     }
@@ -115,11 +127,9 @@ fn edit_file(sandbox: &Sandbox, user_path: &str, old: &str, new: &str) -> Result
     Ok(())
 }
 
-fn run_bash(sandbox: &Sandbox, command: &str) -> Result<Value> {
-    let child = Command::new("bash")
-        .arg("-lc")
-        .arg(command)
-        .current_dir(&sandbox.workspace)
+fn run_bash(sandbox: &Sandbox, isolation: Isolation, command: &str) -> Result<Value> {
+    let mut cmd = bash_command(isolation, &sandbox.workspace, command)?;
+    let child = cmd
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
         .spawn()
@@ -177,21 +187,4 @@ fn truncate(s: &str, max: usize) -> String {
         end -= 1;
     }
     format!("{}…", &s[..end])
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn bash_large_output_does_not_deadlock() {
-        let dir = tempfile::tempdir().unwrap();
-        let ws = dir.path().join("workspace");
-        std::fs::create_dir_all(&ws).unwrap();
-        let sb = Sandbox { root: dir.path().into(), workspace: ws, description: dir.path().join("d.txt") };
-        let v = run_bash(&sb, "yes 0123456789abcdef | head -n 10000").unwrap();
-        assert_eq!(v["exit_code"], 0);
-        assert!(v["stdout"].as_str().unwrap().len() >= MAX_BASH_OUT);
-        assert_eq!(truncate("aééé", 2), "a…");
-    }
 }

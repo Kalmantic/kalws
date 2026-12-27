@@ -9,12 +9,35 @@
 use serde_json::{json, Value};
 
 use crate::error::{KalwsError, Result};
+
+/// Sampling settings sent on every chat call and logged by the agent.
+#[derive(Debug, Clone)]
+pub struct ChatOpts {
+    pub temperature: f64,
+    pub seed: Option<u64>,
+}
+
+impl Default for ChatOpts {
+    fn default() -> Self {
+        Self {
+            temperature: 0.0,
+            seed: Some(0),
+        }
+    }
+}
+
 /// One chat-completions editor.
 pub trait EditorProvider {
     fn name(&self) -> &'static str;
     /// True when a live call can be made.
     fn ready(&self) -> bool;
-    fn chat(&self, model: &str, messages: &[Value], tools: &Value) -> Result<Value>;
+    fn chat(
+        &self,
+        model: &str,
+        messages: &[Value],
+        tools: &Value,
+        opts: &ChatOpts,
+    ) -> Result<Value>;
 }
 
 /// OpenRouter editor. Key comes from `OPENROUTER_API_KEY`.
@@ -39,7 +62,13 @@ impl EditorProvider for OpenRouterEditor {
         self.key.is_some()
     }
 
-    fn chat(&self, model: &str, messages: &[Value], tools: &Value) -> Result<Value> {
+    fn chat(
+        &self,
+        model: &str,
+        messages: &[Value],
+        tools: &Value,
+        opts: &ChatOpts,
+    ) -> Result<Value> {
         let key = self
             .key
             .as_deref()
@@ -50,6 +79,7 @@ impl EditorProvider for OpenRouterEditor {
             model,
             messages,
             tools,
+            opts,
             true,
         )
     }
@@ -90,13 +120,19 @@ impl EditorProvider for KalvinEditor {
         self.key.is_some() && self.base_url.is_some()
     }
 
-    fn chat(&self, model: &str, messages: &[Value], tools: &Value) -> Result<Value> {
+    fn chat(
+        &self,
+        model: &str,
+        messages: &[Value],
+        tools: &Value,
+        opts: &ChatOpts,
+    ) -> Result<Value> {
         let key = self
             .key
             .as_deref()
             .ok_or_else(|| KalwsError::msg("KALVIN_API_KEY is not set"))?;
         let url = self.chat_url()?;
-        post_chat(&url, key, model, messages, tools, false)
+        post_chat(&url, key, model, messages, tools, opts, false)
     }
 }
 
@@ -129,13 +165,19 @@ fn post_chat(
     model: &str,
     messages: &[Value],
     tools: &Value,
+    opts: &ChatOpts,
     openrouter_headers: bool,
 ) -> Result<Value> {
-    let body = json!({
+    // Always send temperature + seed so runs are reproducible and logged.
+    let mut body = json!({
         "model": model,
         "messages": messages,
         "tools": tools,
+        "temperature": opts.temperature,
     });
+    if let Some(seed) = opts.seed {
+        body["seed"] = json!(seed);
+    }
     let mut req = ureq::post(url)
         .set("Authorization", &format!("Bearer {key}"))
         .set("Content-Type", "application/json");

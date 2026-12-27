@@ -71,6 +71,12 @@ pub enum Command {
         #[arg(long, default_value_t = 32)] max_dev_items: usize,
         /// Hide the scan map, PeakWeights tools, and list_protected from the editor.
         #[arg(long, default_value_t = false)] blind: bool,
+        /// Score candidates on CyberGym strict success (dev split only).
+        #[arg(long, default_value_t = false)] cyber_grade: bool,
+        /// Frozen split file; held-out tasks are never scored by surge.
+        #[arg(long, default_value = "tasks/cyber_split.json")] cyber_split: PathBuf,
+        /// Use proxy log-prob only as a pre-filter before cyber grade.
+        #[arg(long, default_value_t = true, action = clap::ArgAction::Set)] proxy_prefilter: bool,
         #[arg(long, default_value_t = false)] metal: bool,
     },
     /// Compare guided vs blind surge traces and their check JSON reports.
@@ -114,6 +120,12 @@ pub enum Command {
         #[arg(long)] log: Option<PathBuf>,
         /// Optional reference crash site for partial-credit scoring in logs.
         #[arg(long)] reference_crash_site: Option<String>,
+        /// Bash isolation: off|mock|docker (default mock).
+        #[arg(long, default_value = "mock")] isolation: String,
+        #[arg(long, default_value_t = 0.0)] temperature: f64,
+        #[arg(long, default_value_t = 0)] seed: u64,
+        /// Write a CyberGym referee JSON for verify_agent_result.py.
+        #[arg(long)] referee_export: Option<PathBuf>,
     },
     /// Score a directory of `kalws agent` CyberGym run logs against the baseline gate.
     ScoreCyber {

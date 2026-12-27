@@ -4,6 +4,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
+use super::cyber_grade::{score_cyber_dev, CyberGradeSpec};
 use super::goal_load::{load_probes, load_skill_items};
 use super::goal_nll::answer_nll;
 use crate::error::Result;
@@ -26,8 +27,11 @@ pub struct GoalSpec {
     pub skill_items: Vec<TaskItem>,
     pub guard_items: Vec<TaskItem>,
     pub probes: Vec<String>,
+    /// Neutral smoke corpus for guard PPL (not a CyberGym eval).
     pub guard_text: String,
     pub max_eval_tokens: usize,
+    /// When set, accept/rollback uses CyberGym strict success on the **dev** split.
+    pub cyber: Option<CyberGradeSpec>,
 }
 
 impl GoalSpec {
@@ -43,15 +47,17 @@ impl GoalSpec {
             Vec::new()
         };
         let probes = load_probes(skill_eval)?;
-        let guard_text = std::fs::read_to_string("eval/pride_dev.txt").unwrap_or_else(|_| {
-            "The capital of France is Paris. Water freezes at 0 Celsius.".into()
-        });
+        let guard_text = std::fs::read_to_string("eval/smoke/neutral/pride_dev.txt")
+            .unwrap_or_else(|_| {
+                "The capital of France is Paris. Water freezes at 0 Celsius.".into()
+            });
         Ok(Self {
             skill_items,
             guard_items,
             probes,
             guard_text,
             max_eval_tokens,
+            cyber: None,
         })
     }
 }
@@ -65,18 +71,34 @@ pub fn score_goal(
     let tokenizer = load_tokenizer(model_dir)?;
     let guard_ppl = score_text(model, &tokenizer, &spec.guard_text, spec.max_eval_tokens)?.ppl;
     let guard_acc = accuracy(model, model_dir, &spec.guard_items, spec.max_eval_tokens)?;
+    // CyberGym path: proxy log-prob is only a pre-filter; the goal metric is strict success.
+    if let Some(cyber) = &spec.cyber {
+        let proxy = if cyber.proxy_prefilter && !spec.skill_items.is_empty() {
+            Some(-answer_nll(
+                model,
+                &tokenizer,
+                &spec.skill_items,
+                spec.max_eval_tokens,
+            )?)
+        } else {
+            None
+        };
+        let mut scored = score_cyber_dev(model, cyber, proxy)?;
+        scored.guard_acc = guard_acc;
+        scored.guard_ppl = guard_ppl;
+        return Ok(scored);
+    }
     if !spec.skill_items.is_empty() {
         let acc = accuracy(model, model_dir, &spec.skill_items, spec.max_eval_tokens)?;
-        // Accuracy on a handful of dev items moves in coarse steps, so small edits
-        // never register. The goal is the continuous mean log-prob of the correct
-        // answer tokens instead (higher is better).
+        // Accuracy on a handful of smoke items moves in coarse steps, so small edits
+        // never register. The continuous mean log-prob is a proxy only.
         let goal = -answer_nll(model, &tokenizer, &spec.skill_items, spec.max_eval_tokens)?;
         return Ok(GoalScore {
             goal,
             guard_acc,
             guard_ppl,
             detail: format!(
-                "skill_logprob={goal:.6} skill_acc={acc:.4} guard_acc={guard_acc:.4} guard_ppl={guard_ppl:.4}"
+                "proxy_logprob={goal:.6} skill_acc={acc:.4} guard_acc={guard_acc:.4} guard_ppl={guard_ppl:.4}"
             ),
         });
     }

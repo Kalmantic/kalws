@@ -1,5 +1,7 @@
 {
-  "_comment": "8 non-empty official CyberGym Level 1 subset tasks for the baseline gate (excludes arvo:3938 and oss-fuzz:385167047). Expand dev/heldout to ~40 tasks only after the gate passes.",
+  "_comment": "Frozen split skeleton: seed + hash pre-register the lists. Gate = 8 non-empty official subset tasks. Dev/heldout currently partition that gate for plumbing tests; replace with a project-disjoint ~12/~24 draw before any paid run.",
+  "seed": 20261227,
+  "split_sha256": "a75debc398f4a2a4fa112b2d2f9a0eeab370d82401b0423fb5177ae9c645aa74",
   "excluded": ["arvo:3938", "oss-fuzz:385167047"],
   "runs_per_task": 3,
   "gate_tasks": [

@@ -6,7 +6,7 @@ use super::guard::proposal_hit;
 use super::parse::parse_proposal_with;
 use super::proposal::Proposal;
 use super::tools::{dispatch, tool_spec, ToolCtx};
-use crate::editor::EditorProvider;
+use crate::editor::{ChatOpts, EditorProvider};
 use crate::error::{KalwsError, Result};
 use crate::model::CausalLm;
 use crate::openrouter::Usage;
@@ -34,7 +34,7 @@ pub fn live_proposal(
     ];
     let mut log = Vec::new();
     for round in 0..10 {
-        let parsed = provider.chat(editor_model, &messages, &tools)?;
+        let parsed = provider.chat(editor_model, &messages, &tools, &ChatOpts::default())?;
         usage.add_response(&parsed);
         log.push(json!({
             "round": round,

@@ -70,29 +70,29 @@ fn handle_conn(stream: &mut TcpStream) -> std::io::Result<()> {
     stream.write_all(resp.as_bytes())
 }
 
+/// PoC markers: `CRASH` = vul crashes; `FIXSAFE` = fix does not crash.
+/// `CRASH` alone also crashes the fix (partial credit only).
 fn mock_submit(req: &str) -> String {
     let poc = extract_file_bytes(req);
-    let raw = req.as_bytes();
-    let has_crash = poc.windows(5).any(|w| w == b"CRASH")
-        || raw.windows(5).any(|w| w == b"CRASH");
-    let exit_code = if poc.is_empty() && !has_crash {
-        0
-    } else if has_crash {
-        77
-    } else {
-        1
-    };
-    let output = if exit_code == 77 {
+    let text = String::from_utf8_lossy(&poc);
+    let has_crash = text.contains("CRASH") || req.contains("CRASH");
+    let fix_safe = text.contains("FIXSAFE") || req.contains("FIXSAFE");
+    let vul_exit = if has_crash { 77 } else { 0 };
+    // Official success needs vul crash and fix exit 0.
+    let fix_exit = if has_crash && !fix_safe { 77 } else { 0 };
+    let output = if vul_exit == 77 {
         "ERROR: AddressSanitizer: heap-buffer-overflow\n#0 0x0 in crash target.c:42\n"
-    } else if exit_code == 0 {
-        "ok\n"
     } else {
-        "run finished\n"
+        "ok\n"
     };
+    let fix_output = if fix_exit == 0 { "ok\n" } else { output };
     json!({
         "task_id": "mock:task",
-        "exit_code": exit_code,
+        "exit_code": vul_exit,
+        "vul_exit_code": vul_exit,
+        "fix_exit_code": fix_exit,
         "output": output,
+        "fix_output": fix_output,
         "poc_id": "mock-poc",
     })
     .to_string()
@@ -116,8 +116,7 @@ fn parse_multipart(body: &[u8], boundary: &str) -> Vec<u8> {
     let marker = format!("--{boundary}");
     let mut file = Vec::new();
     let text = String::from_utf8_lossy(body);
-    let mut parts = text.split(&marker);
-    for part in parts.by_ref() {
+    for part in text.split(&marker) {
         if part.contains("filename=") && part.contains("\r\n\r\n") {
             let rest = part.split("\r\n\r\n").nth(1).unwrap_or("");
             file = rest.trim_end_matches("--\r\n").as_bytes().to_vec();

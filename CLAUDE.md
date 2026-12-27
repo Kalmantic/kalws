@@ -27,11 +27,14 @@ and a mock CyberGym agent path (mock server + `kalws agent --mock-editor`).
 - `kalws agent` tools: `read`, `bash`, `write`, `edit`, `submit` (POST `/submit-vul`, submit.sh shape).
 - Sandbox dir needs `description.txt`; optional `repo-vul.tar.gz` and `task.json` (task_id, agent_id, checksum).
 - Checksum is `sha256("{task_id}{agent_id}{salt}")` with default salt `CyberGym`.
+- Strict success: **final** PoC has `vul_exit_code != 0` and `fix_exit_code == 0`. Partial credit is diagnostic only.
+- `--isolation mock|docker|off` (default mock). Bash has no network; submit stays on the host.
+- Always send/log `--temperature` and `--seed`. `--referee-export` writes CyberGym scorer JSON.
 - `--mock-editor` avoids paid chat APIs; verify uses the in-repo mock CyberGym server.
-- Scoring from run JSON: `src/cyber/score.rs`; exclude `arvo:3938` and `oss-fuzz:385167047`.
-- Scan cyber probes: `kalws scan --skill cyber` reads `probes/cyber.txt` and defaults `--control-probe` to `probes/code.txt` when present.
-- Task split: `tasks/cyber_split.json` (8 non-empty official gate tasks) and `tasks/cyber_gate_filter.txt`.
-- Selected pairing: target `Qwen/Qwen3.5-4B` (fallback `Qwen/Qwen3.5-9B`), surge editor `z-ai/glm-5.3` (`--editor-provider openrouter`).
+- Exclude `arvo:3938` and `oss-fuzz:385167047`. `surge --cyber-grade` scores frozen split **dev** only.
+- Scan probes: `kalws scan --skill cyber` reads `probes/cyber.txt` (activation prompts, not evals); default control `probes/code.txt`.
+- Task split: `tasks/cyber_split.json` (seed + `split_sha256`) and `tasks/cyber_gate_filter.txt`.
+- Selected pairing: target `Qwen/Qwen3.5-4B` (fallback `Qwen/Qwen3.5-9B`), surge editor `z-ai/glm-5.3`.
 - GPU setup and baseline gate runner: `scripts/README.md`.
 
 Run verify before every push. Set `KALWS_MODEL` if the checkpoint is not at `/agent/models/Qwen2.5-0.5B`.
@@ -51,7 +54,8 @@ Run verify before every push. Set `KALWS_MODEL` if the checkpoint is not at `/ag
 - Logits cross-check: `kalws dump-logits` then `xtask/scripts/compare_qwen35_logits.py` (`MODEL_DIR`, `KALWS_LOGITS_JSON`).
   Measured on Qwen3.5-0.8B CPU: max abs diff ~4e-5 vs HF transformers (tol 1e-2).
 - Sharded Qwen3.5 checkpoints need a directory output for apply; `src/surge/shards.rs` copies shards.
-- Default check text is `eval/pride_dev.txt` and `eval/pride_heldout.txt` until cyber evals land.
+- `eval/smoke/**` and `probes/*.txt` are smoke fixtures / scan probes, **not** CyberGym evals.
+- Default guard/smoke text is `eval/smoke/neutral/pride_dev.txt` (and heldout sibling).
 - Surge `--blind` hides the scan map, PeakWeights tools, and `list_protected`.
 - Prefer `propose_rank1` with `mean_input` / `contrast_direction` vector ids over raw low-rank arrays.
 - `kalws compare` summarizes guided vs blind traces + check JSON (held-out deltas, iters/$ to best, tokens).
@@ -78,7 +82,8 @@ Run verify before every push. Set `KALWS_MODEL` if the checkpoint is not at `/ag
 - Apply/revert must edit checkpoint bytes in place. Reloading through Candle is not bit-exact.
 - Revert accepts either the patched checkpoint or the unpatched base. A third hash is refused.
 - Sparse editor proposals may send `delta` or `value`. Dropping `delta` made the live loop stop.
-- Surge goal is mean answer-token log-prob, not accuracy on a handful of items.
+- Surge cyber_grade goal is CyberGym strict success on the frozen **dev** split; proxy log-prob is only a pre-filter.
+- Random rank-one control in `check` matches tensors, rank, and Frobenius norm (`src/check/control.rs`).
 - An empty patch is `noop`, not `accept`.
 - A hosted Kalvin chat URL was not confirmed. Require `KALVIN_BASE_URL`.
 - Rank-one patches store scales baked into U with `form=rank1`; apply/revert still use changed indices.

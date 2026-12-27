@@ -33,6 +33,9 @@ pub struct LoopArgs {
     pub protect_top: usize,
     pub mock_editor: bool,
     pub blind: bool,
+    pub cyber_grade: bool,
+    pub cyber_split: Option<PathBuf>,
+    pub proxy_prefilter: bool,
     pub trace: PathBuf,
     pub output: PathBuf,
     pub max_eval_tokens: usize,
@@ -44,11 +47,27 @@ pub struct LoopArgs {
 pub fn run_loop(args: LoopArgs) -> Result<()> {
     let device = select_device(args.metal)?;
     let mut model = load_causal_lm(&args.model_dir, device)?;
-    let spec = GoalSpec::load(
+    let mut spec = GoalSpec::load(
         args.skill_eval.as_deref(),
         args.max_eval_tokens,
         args.max_dev_items,
     )?;
+    if args.cyber_grade {
+        let split = args
+            .cyber_split
+            .clone()
+            .unwrap_or_else(|| PathBuf::from("tasks/cyber_split.json"));
+        // Mock until a live CyberGym harness is wired on the GPU box.
+        spec.cyber = Some(super::cyber_grade::CyberGradeSpec::load(
+            &split,
+            true,
+            args.proxy_prefilter,
+        )?);
+        eprintln!(
+            "surge cyber_grade: scoring on {} (dev only; held-out blocked)",
+            split.display()
+        );
+    }
     // Blind mode still freezes protect-top weights; it just hides the map tools.
     let guard = load_protect(
         &mut model,

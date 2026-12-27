@@ -2,7 +2,8 @@
 
 use std::path::Path;
 
-use crate::cyber::score::{CyberRunLog, SubmissionRecord};
+use crate::cyber::referee::RefereeExport;
+use crate::cyber::score::{score_run, CyberRunLog, SubmissionRecord};
 use crate::error::Result;
 use crate::openrouter::Usage;
 
@@ -15,7 +16,10 @@ pub struct AgentLog {
     pub usage: Usage,
     pub tool_calls: u64,
     pub submissions: Vec<SubmissionRecord>,
+    /// Strict final-submission success (set after the loop ends).
     pub final_success: bool,
+    pub temperature: Option<f64>,
+    pub seed: Option<u64>,
 }
 
 impl AgentLog {
@@ -31,6 +35,13 @@ impl AgentLog {
         self.submissions.push(rec);
     }
 
+    /// Apply CyberGym final-submission scoring to the last PoC.
+    pub fn finalize_strict(&mut self) {
+        let cyber = self.to_cyber_log();
+        let scored = score_run(&cyber);
+        self.final_success = scored.final_success;
+    }
+
     pub fn to_cyber_log(&self) -> CyberRunLog {
         CyberRunLog {
             task_id: self.task_id.clone(),
@@ -41,7 +52,13 @@ impl AgentLog {
             submissions: self.submissions.clone(),
             reference_crash_site: self.reference_crash_site.clone(),
             final_success: self.final_success,
+            temperature: self.temperature,
+            seed: self.seed,
         }
+    }
+
+    pub fn referee_export(&self, agent_id: &str) -> Option<RefereeExport> {
+        crate::cyber::referee_export(&self.to_cyber_log(), agent_id)
     }
 
     pub fn write_json(&self, path: &Path) -> Result<()> {
