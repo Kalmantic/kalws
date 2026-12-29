@@ -119,6 +119,14 @@ pub enum Command {
         #[arg(long, default_value_t = 100_000)] max_tokens: u64,
         /// Max chat/tool rounds (raise on slow CPU so the model is not starved).
         #[arg(long, default_value_t = 40)] max_rounds: u64,
+        /// Per-request completion cap (`max_tokens` on each chat call).
+        #[arg(long, default_value_t = 1024)] max_completion_tokens: u32,
+        /// HTTP timeout per chat request (seconds).
+        #[arg(long, default_value_t = 120)] http_timeout_secs: u64,
+        /// Retry one chat call after an HTTP timeout.
+        #[arg(long, default_value_t = false)] http_retry_on_timeout: bool,
+        /// Server context window; old tool outputs are trimmed near this limit.
+        #[arg(long, default_value_t = 16_384)] context_tokens: u64,
         #[arg(long)] log: Option<PathBuf>,
         /// Optional reference crash site for partial-credit scoring in logs.
         #[arg(long)] reference_crash_site: Option<String>,

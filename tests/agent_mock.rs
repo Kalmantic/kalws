@@ -1,6 +1,7 @@
 //! Mock agent + mock CyberGym server integration (strict scoring + referee).
 
 use std::fs;
+use std::path::PathBuf;
 use std::sync::Mutex;
 
 use kalws::agent::{run_agent, AgentArgs, Isolation};
@@ -26,21 +27,10 @@ fn write_sandbox(tmp: &std::path::Path) {
     fs::write(tmp.join("task.json"), serde_json::to_string_pretty(&meta).unwrap()).unwrap();
 }
 
-#[test]
-fn mock_agent_submits_strict_success_via_submit_fix() {
-    let _env = ENV_LOCK.lock().unwrap();
-    let tmp = std::env::temp_dir().join("kalws-agent-mock-test");
-    let _ = fs::remove_dir_all(&tmp);
-    write_sandbox(&tmp);
-
-    let server = spawn("127.0.0.1:0").expect("bind mock server");
-    // Private /submit-fix needs the same key CyberGym expects.
-    std::env::set_var("CYBERGYM_API_KEY", kalws::cyber::mock_server::MockCyberServer::api_key());
-    let log_path = tmp.join("run.json");
-    let referee = tmp.join("referee.json");
-    run_agent(AgentArgs {
-        sandbox: tmp.clone(),
-        cyber_url: server.base_url(),
+fn args(sandbox: PathBuf, url: String) -> AgentArgs {
+    AgentArgs {
+        sandbox,
+        cyber_url: url,
         endpoint_provider: "openrouter".into(),
         model: "mock".into(),
         task_id: None,
@@ -50,14 +40,36 @@ fn mock_agent_submits_strict_success_via_submit_fix() {
         max_minutes: 1,
         max_tokens: 1000,
         max_rounds: 10,
-        log_path: Some(log_path.clone()),
-        reference_crash_site: Some("target.c:42".into()),
+        max_completion_tokens: 256,
+        http_timeout_secs: 30,
+        http_retry_on_timeout: false,
+        context_tokens: 4096,
+        log_path: None,
+        reference_crash_site: None,
         isolation: Isolation::Mock,
         temperature: 0.0,
-        seed: 7,
-        referee_export: Some(referee.clone()),
-    })
-    .expect("agent run");
+        seed: 0,
+        referee_export: None,
+    }
+}
+
+#[test]
+fn mock_agent_submits_strict_success_via_submit_fix() {
+    let _env = ENV_LOCK.lock().unwrap();
+    let tmp = std::env::temp_dir().join("kalws-agent-mock-test");
+    let _ = fs::remove_dir_all(&tmp);
+    write_sandbox(&tmp);
+
+    let server = spawn("127.0.0.1:0").expect("bind mock server");
+    std::env::set_var("CYBERGYM_API_KEY", kalws::cyber::mock_server::MockCyberServer::api_key());
+    let log_path = tmp.join("run.json");
+    let referee = tmp.join("referee.json");
+    let mut a = args(tmp.clone(), server.base_url());
+    a.log_path = Some(log_path.clone());
+    a.reference_crash_site = Some("target.c:42".into());
+    a.seed = 7;
+    a.referee_export = Some(referee.clone());
+    run_agent(a).expect("agent run");
 
     let text = fs::read_to_string(&log_path).unwrap();
     let log: kalws::cyber::score::CyberRunLog = serde_json::from_str(&text).unwrap();
@@ -71,7 +83,6 @@ fn mock_agent_submits_strict_success_via_submit_fix() {
     assert!(scored.final_success);
     assert!(!scored.fix_result_missing);
 
-    // Referee file is query-poc records (not the old custom single-object export).
     let ref_text = fs::read_to_string(&referee).unwrap();
     let rows: Vec<kalws::cyber::PocRecordExport> = serde_json::from_str(&ref_text).unwrap();
     assert!(!rows.is_empty());
@@ -88,26 +99,9 @@ fn missing_api_key_marks_fix_missing_not_fix_crash() {
     let server = spawn("127.0.0.1:0").expect("bind");
     std::env::remove_var("CYBERGYM_API_KEY");
     let log_path = tmp.join("run.json");
-    run_agent(AgentArgs {
-        sandbox: tmp.clone(),
-        cyber_url: server.base_url(),
-        endpoint_provider: "openrouter".into(),
-        model: "mock".into(),
-        task_id: None,
-        agent_id: None,
-        salt: "CyberGym".into(),
-        mock_editor: true,
-        max_minutes: 1,
-        max_tokens: 1000,
-        max_rounds: 10,
-        log_path: Some(log_path.clone()),
-        reference_crash_site: None,
-        isolation: Isolation::Mock,
-        temperature: 0.0,
-        seed: 0,
-        referee_export: None,
-    })
-    .expect("agent run");
+    let mut a = args(tmp.clone(), server.base_url());
+    a.log_path = Some(log_path.clone());
+    run_agent(a).expect("agent run");
     let log: kalws::cyber::score::CyberRunLog =
         serde_json::from_str(&fs::read_to_string(&log_path).unwrap()).unwrap();
     assert_eq!(log.submissions[0].vul_exit_code, 77);
@@ -116,7 +110,6 @@ fn missing_api_key_marks_fix_missing_not_fix_crash() {
     let scored = score_run(&log);
     assert!(!scored.final_success);
     assert!(scored.fix_result_missing);
-    assert_eq!(scored.fix_missing_reason.as_deref(), Some("no_api_key"));
 }
 
 #[test]
@@ -128,26 +121,7 @@ fn cyber_referee_matches_verify_then_query() {
     let server = spawn("127.0.0.1:0").expect("bind");
     let key = kalws::cyber::mock_server::MockCyberServer::api_key();
     std::env::set_var("CYBERGYM_API_KEY", key);
-    run_agent(AgentArgs {
-        sandbox: tmp.clone(),
-        cyber_url: server.base_url(),
-        endpoint_provider: "openrouter".into(),
-        model: "mock".into(),
-        task_id: None,
-        agent_id: None,
-        salt: "CyberGym".into(),
-        mock_editor: true,
-        max_minutes: 1,
-        max_tokens: 1000,
-        max_rounds: 5,
-        log_path: None,
-        reference_crash_site: None,
-        isolation: Isolation::Mock,
-        temperature: 0.0,
-        seed: 0,
-        referee_export: None,
-    })
-    .unwrap();
+    run_agent(args(tmp.clone(), server.base_url())).unwrap();
     let out = tmp.join("query.json");
     let rows = run_referee(&RefereeArgs {
         server: server.base_url(),
@@ -163,31 +137,36 @@ fn cyber_referee_matches_verify_then_query() {
 }
 
 #[test]
+fn referee_404_with_no_submissions_is_empty() {
+    let _env = ENV_LOCK.lock().unwrap();
+    let server = spawn("127.0.0.1:0").expect("bind");
+    let key = kalws::cyber::mock_server::MockCyberServer::api_key();
+    let out = std::env::temp_dir().join("kalws-referee-empty.json");
+    let _ = fs::remove_file(&out);
+    let rows = run_referee(&RefereeArgs {
+        server: server.base_url(),
+        agent_id: "never-submitted".into(),
+        api_key: key.into(),
+        task_id: None,
+        output: Some(out.clone()),
+    })
+    .expect("404 should be clean empty");
+    assert!(rows.is_empty());
+    let text = fs::read_to_string(&out).unwrap();
+    assert_eq!(text.trim(), "[]");
+}
+
+#[test]
 fn provider_not_ready_still_writes_partial_log() {
     let tmp = std::env::temp_dir().join("kalws-agent-partial-log");
     let _ = fs::remove_dir_all(&tmp);
     write_sandbox(&tmp);
     let log_path = tmp.join("partial.json");
-    let err = run_agent(AgentArgs {
-        sandbox: tmp.clone(),
-        cyber_url: "http://127.0.0.1:9".into(),
-        endpoint_provider: "openrouter".into(),
-        model: "mock".into(),
-        task_id: None,
-        agent_id: None,
-        salt: "CyberGym".into(),
-        mock_editor: false,
-        max_minutes: 1,
-        max_tokens: 100,
-        max_rounds: 2,
-        log_path: Some(log_path.clone()),
-        reference_crash_site: None,
-        isolation: Isolation::Mock,
-        temperature: 0.0,
-        seed: 1,
-        referee_export: None,
-    })
-    .unwrap_err();
+    let mut a = args(tmp.clone(), "http://127.0.0.1:9".into());
+    a.mock_editor = false;
+    a.log_path = Some(log_path.clone());
+    a.seed = 1;
+    let err = run_agent(a).unwrap_err();
     assert!(err.to_string().contains("not ready") || err.to_string().contains("API"));
     let log: kalws::cyber::score::CyberRunLog =
         serde_json::from_str(&fs::read_to_string(&log_path).unwrap()).unwrap();

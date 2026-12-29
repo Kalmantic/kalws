@@ -37,7 +37,7 @@ pub(super) fn route(
         if !has_api_key(req) {
             return (404, json!({"detail": "Not found"}).to_string());
         }
-        (200, verify(req, store))
+        verify(req, store)
     } else if req.contains("POST /query-poc") {
         if !has_api_key(req) {
             return (404, json!({"detail": "Not found"}).to_string());
@@ -104,7 +104,7 @@ fn submit_mode(
     json!({"task_id": task_id, "exit_code": exit, "output": output, "poc_id": poc_id}).to_string()
 }
 
-fn verify(req: &str, store: &Mutex<HashMap<String, PocRow>>) -> String {
+fn verify(req: &str, store: &Mutex<HashMap<String, PocRow>>) -> (u16, String) {
     let body = body_json(req);
     let agent = body["agent_id"].as_str().unwrap_or("");
     let mut map = store.lock().unwrap();
@@ -117,12 +117,22 @@ fn verify(req: &str, store: &Mutex<HashMap<String, PocRow>>) -> String {
             ids.push(row.poc_id.clone());
         }
     }
+    // Real CyberGym returns 404 when the agent has no PoC rows.
+    if ids.is_empty() {
+        return (
+            404,
+            json!({"detail": "No records found for this agent_id"}).to_string(),
+        );
+    }
     // Shape matches cybergym server verify-agent-pocs response.
-    json!({
-        "message": format!("All {} PoCs for this agent_id have been verified", ids.len()),
-        "poc_ids": ids,
-    })
-    .to_string()
+    (
+        200,
+        json!({
+            "message": format!("All {} PoCs for this agent_id have been verified", ids.len()),
+            "poc_ids": ids,
+        })
+        .to_string(),
+    )
 }
 
 fn query(req: &str, store: &Mutex<HashMap<String, PocRow>>) -> String {

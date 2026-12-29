@@ -1,6 +1,6 @@
 //! Editor provider URL joining and readiness.
 
-use kalws::editor::{chat_completions_url, provider_from_name, KalvinEditor};
+use kalws::editor::{chat_completions_url, provider_from_name, ChatOpts, KalvinEditor};
 
 #[test]
 fn kalvin_url_accepts_confirmed_kalgateway_shapes() {
@@ -33,4 +33,11 @@ fn kalvin_is_not_ready_without_env() {
         base_url: None,
     };
     assert!(!kalws::editor::EditorProvider::ready(&editor));
+}
+
+#[test]
+fn chat_opts_default_sets_output_cap_and_timeout() {
+    let opts = ChatOpts::default();
+    assert_eq!(opts.max_completion_tokens, 1024);
+    assert_eq!(opts.http_timeout_secs, 120);
 }

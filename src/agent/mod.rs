@@ -1,5 +1,6 @@
 //! CyberGym Level 1 agent (`kalws agent`).
 
+mod history;
 mod isolate;
 mod log;
 mod r#loop;
@@ -38,6 +39,14 @@ pub struct AgentArgs {
     pub max_tokens: u64,
     /// Chat/tool rounds before stop (CPU runs often need >40).
     pub max_rounds: u64,
+    /// Per-request completion cap sent as JSON `max_tokens`.
+    pub max_completion_tokens: u32,
+    /// HTTP timeout for each chat call (seconds).
+    pub http_timeout_secs: u64,
+    /// Retry one chat call after an HTTP timeout.
+    pub http_retry_on_timeout: bool,
+    /// Server context window; history is trimmed when nearing this.
+    pub context_tokens: u64,
     pub log_path: Option<PathBuf>,
     pub reference_crash_site: Option<String>,
     pub isolation: Isolation,
@@ -92,6 +101,10 @@ pub fn run_agent(args: AgentArgs) -> Result<()> {
                 max_tokens: args.max_tokens,
                 max_minutes: args.max_minutes,
                 max_rounds: args.max_rounds,
+                max_completion_tokens: args.max_completion_tokens,
+                http_timeout_secs: args.http_timeout_secs,
+                http_retry_on_timeout: args.http_retry_on_timeout,
+                context_tokens: args.context_tokens,
                 isolation: args.isolation,
                 temperature: args.temperature,
                 seed: args.seed,

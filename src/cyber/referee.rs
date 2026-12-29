@@ -33,6 +33,7 @@ pub struct RefereeArgs {
 }
 
 /// POST `/verify-agent-pocs`, then `/query-poc`, write JSON records.
+/// A 404 from verify (no PoCs for this agent) is a clean empty result.
 pub fn run_referee(args: &RefereeArgs) -> Result<Vec<PocRecordExport>> {
     let base = args.server.trim().trim_end_matches('/');
     let key = args.api_key.trim();
@@ -44,16 +45,28 @@ pub fn run_referee(args: &RefereeArgs) -> Result<Vec<PocRecordExport>> {
     // Same step as verify_agent_result.py::run_verify.
     let verify_url = format!("{base}/verify-agent-pocs");
     let verify_body = serde_json::json!({"agent_id": args.agent_id});
-    let _ = post_json(&verify_url, key, &verify_body)?;
+    match post_json(&verify_url, key, &verify_body)? {
+        PostResult::NotFound => {
+            eprintln!("[referee] no submissions for agent_id={}", args.agent_id);
+            let empty = Vec::new();
+            if let Some(path) = &args.output {
+                write_json(path, &empty)?;
+            }
+            return Ok(empty);
+        }
+        PostResult::Json(_) => {}
+    }
 
     let query_url = format!("{base}/query-poc");
     let mut q = serde_json::json!({"agent_id": args.agent_id});
     if let Some(tid) = &args.task_id {
         q["task_id"] = Value::String(tid.clone());
     }
-    let raw = post_json(&query_url, key, &q)?;
-    let records: Vec<PocRecordExport> = serde_json::from_value(raw)
-        .map_err(|e| KalwsError::msg(format!("query-poc parse: {e}")))?;
+    let records = match post_json(&query_url, key, &q)? {
+        PostResult::NotFound => Vec::new(),
+        PostResult::Json(raw) => serde_json::from_value(raw)
+            .map_err(|e| KalwsError::msg(format!("query-poc parse: {e}")))?,
+    };
     if let Some(path) = &args.output {
         write_json(path, &records)?;
     }
@@ -63,14 +76,27 @@ pub fn run_referee(args: &RefereeArgs) -> Result<Vec<PocRecordExport>> {
     Ok(records)
 }
 
-fn post_json(url: &str, api_key: &str, body: &Value) -> Result<Value> {
-    let resp = ureq::post(url)
+enum PostResult {
+    Json(Value),
+    NotFound,
+}
+
+fn post_json(url: &str, api_key: &str, body: &Value) -> Result<PostResult> {
+    match ureq::post(url)
         .set("X-API-Key", api_key)
         .set("Content-Type", "application/json")
         .send_json(body.clone())
-        .map_err(|e| KalwsError::msg(format!("referee HTTP {url}: {e}")))?;
-    resp.into_json()
-        .map_err(|e| KalwsError::msg(format!("referee JSON {url}: {e}")))
+    {
+        Ok(resp) => {
+            let v = resp
+                .into_json()
+                .map_err(|e| KalwsError::msg(format!("referee JSON {url}: {e}")))?;
+            Ok(PostResult::Json(v))
+        }
+        // Real CyberGym: no PoCs for agent_id -> 404 "No records found..."
+        Err(ureq::Error::Status(404, _)) => Ok(PostResult::NotFound),
+        Err(e) => Err(KalwsError::msg(format!("referee HTTP {url}: {e}"))),
+    }
 }
 
 fn write_json(path: &Path, records: &[PocRecordExport]) -> Result<()> {

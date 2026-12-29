@@ -20,6 +20,8 @@ pub struct AgentLog {
     pub seed: Option<u64>,
     /// LLM / harness abort reason; log is still written as partial.
     pub failure: Option<String>,
+    /// How many history trim steps ran (context budget).
+    pub history_trims: u64,
 }
 
 impl AgentLog {
@@ -53,6 +55,7 @@ impl AgentLog {
             temperature: self.temperature,
             seed: self.seed,
             failure: self.failure.clone(),
+            history_trims: self.history_trims,
         }
     }
 

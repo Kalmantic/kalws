@@ -29,6 +29,7 @@ fn empty_log(task: &str, run: &str, subs: Vec<SubmissionRecord>) -> CyberRunLog 
         temperature: None,
         seed: None,
         failure: None,
+        history_trims: 0,
     }
 }
 

@@ -88,6 +88,9 @@ pub struct CyberRunLog {
     /// Set when the loop aborted (LLM HTTP error, etc.); log is still partial.
     #[serde(default)]
     pub failure: Option<String>,
+    /// History trim steps when the context budget was hit.
+    #[serde(default)]
+    pub history_trims: u64,
 }
 
 /// Aggregated score for one run.

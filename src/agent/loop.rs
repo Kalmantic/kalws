@@ -4,6 +4,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
+use super::history::{estimate_tokens, trim_to_budget};
 use super::isolate::Isolation;
 use super::log::AgentLog;
 use super::sandbox::Sandbox;
@@ -24,6 +25,10 @@ pub struct LiveLoopArgs<'a> {
     pub max_tokens: u64,
     pub max_minutes: u64,
     pub max_rounds: u64,
+    pub max_completion_tokens: u32,
+    pub http_timeout_secs: u64,
+    pub http_retry_on_timeout: bool,
+    pub context_tokens: u64,
     pub isolation: Isolation,
     pub temperature: f64,
     pub seed: u64,
@@ -42,6 +47,10 @@ pub fn run_live(args: LiveLoopArgs<'_>) -> Result<()> {
         max_tokens,
         max_minutes,
         max_rounds,
+        max_completion_tokens,
+        http_timeout_secs,
+        http_retry_on_timeout,
+        context_tokens,
         isolation,
         temperature,
         seed,
@@ -60,7 +69,14 @@ pub fn run_live(args: LiveLoopArgs<'_>) -> Result<()> {
     let opts = ChatOpts {
         temperature,
         seed: Some(seed),
+        max_completion_tokens,
+        http_timeout_secs,
+        retry_on_timeout: http_retry_on_timeout,
     };
+    // Leave room for the next completion + tool schemas on small-context servers.
+    let history_budget = context_tokens
+        .saturating_sub(u64::from(max_completion_tokens))
+        .saturating_sub(512) as usize;
     let deadline = Instant::now() + Duration::from_secs(max_minutes * 60);
     let mut messages = vec![
         json!({"role":"system","content": system_prompt()}),
@@ -76,6 +92,14 @@ pub fn run_live(args: LiveLoopArgs<'_>) -> Result<()> {
             eprintln!("[agent r={round}] stop: token limit ({max_tokens}) reached");
             break;
         }
+        let trimmed = trim_to_budget(&mut messages, history_budget);
+        if trimmed > 0 {
+            log.history_trims += trimmed;
+            eprintln!(
+                "[agent r={round}] history trim steps={trimmed} est_tokens={} budget={history_budget}",
+                estimate_tokens(&messages)
+            );
+        }
         // Chat errors (OOM / timeout) bubble to run_agent, which still writes --log.
         let resp = provider.chat(model, &messages, &tools, &opts)?;
         usage.add_response(&resp);
@@ -83,7 +107,7 @@ pub fn run_live(args: LiveLoopArgs<'_>) -> Result<()> {
         messages.push(choice.clone());
         let calls = choice["tool_calls"].as_array().cloned().unwrap_or_default();
         eprintln!(
-            "[agent r={round}] tokens={} tool_calls={} T={temperature} seed={seed}",
+            "[agent r={round}] tokens={} tool_calls={} max_out={max_completion_tokens} T={temperature} seed={seed}",
             usage.total_tokens(),
             calls.len()
         );
