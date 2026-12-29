@@ -36,7 +36,7 @@ fn bundled_tasks_have_dev_and_heldout_splits() {
 #[test]
 fn pride_eval_is_thousands_of_words() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    let text = std::fs::read_to_string(root.join("eval/pride_full.txt")).unwrap();
+    let text = std::fs::read_to_string(root.join("eval/smoke/neutral/pride_full.txt")).unwrap();
     let words = text.split_whitespace().count();
     assert!(words >= 3000, "expected a few thousand words, got {words}");
 }

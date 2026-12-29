@@ -37,8 +37,8 @@ pub struct CheckArgs {
 pub fn run_check(args: CheckArgs) -> Result<()> {
     let dir = resolve_model(&args.model)?;
     let device = select_device(args.metal)?;
-    let dev_text = read_or(&args.eval_text, "eval/pride_dev.txt")?;
-    let held_text = read_or(&args.heldout_text, "eval/pride_heldout.txt")?;
+    let dev_text = read_or(&args.eval_text, "eval/smoke/neutral/pride_dev.txt")?;
+    let held_text = read_or(&args.heldout_text, "eval/smoke/neutral/pride_heldout.txt")?;
     let all_items = load_task_dir(&args.tasks)?;
     let dev_items = filter_split(&all_items, "dev");
     let held_items = filter_split(&all_items, "heldout");

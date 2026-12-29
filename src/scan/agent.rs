@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 
 use super::agent_tools::{dispatch_tool, probe_activations, tool_spec};
 use super::peakweights::CriticalWeight;
-use crate::editor::{provider_from_name, EditorProvider};
+use crate::editor::{provider_from_name, ChatOpts, EditorProvider};
 use crate::error::{KalwsError, Result};
 use crate::model::CausalLm;
 use crate::openrouter::Usage;
@@ -109,7 +109,7 @@ fn live_loop(
     let mut transcript = Vec::new();
     let mut usage = Usage::default();
     for _turn in 0..6 {
-        let parsed = provider.chat(editor_model, &messages, &tools)?;
+        let parsed = provider.chat(editor_model, &messages, &tools, &ChatOpts::default())?;
         usage.add_response(&parsed);
         transcript.push(parsed.clone());
         let choice = parsed["choices"][0]["message"].clone();

@@ -57,7 +57,7 @@ Loads a model, scores PeakWeights, optionally ranks a skill, optionally knocks o
 ```bash
 kalws scan --model /path/to/Qwen2.5-0.5B --top-k 50 \
   --skill math \
-  --eval-text eval/pride_dev.txt \
+  --eval-text eval/smoke/neutral/pride_dev.txt \
   --max-tokens 2048 \
   --output qwen25-05b.kws-map.json
 ```
@@ -133,8 +133,8 @@ Check scores the base model, the patched model, and a matched random edit with t
 ```bash
 kalws check --model /path/to/Qwen2.5-0.5B \
   --patch kalws-patch \
-  --eval-text eval/pride_dev.txt \
-  --heldout-text eval/pride_heldout.txt \
+  --eval-text eval/smoke/neutral/pride_dev.txt \
+  --heldout-text eval/smoke/neutral/pride_heldout.txt \
   --tasks tasks \
   --max-tokens 2048 \
   --min-goal-delta 0.0 \
@@ -153,7 +153,7 @@ Exact-match items are scored teacher-forced: one forward of `prompt + answer`, c
 
 The report includes baseline vs patched vs random, per-item rescues and regressions, token rescues and regressions, a Wilson interval for accuracy, a bootstrap interval for perplexity, and a verdict. An empty patch returns `noop` / `patch made no weight change`. Any other patch returns `accept` or `rollback`. Thresholds are `--min-goal-delta`, `--max-guard-drop`, and `--max-ppl-increase`. The command prints a human summary and JSON.
 
-`eval/pride_*.txt` is a public-domain Project Gutenberg excerpt. `tasks/math.jsonl` is 100 dev + 200 held-out short GSM8K items (MIT, Copyright 2021 OpenAI). `tasks/security.jsonl` and `tasks/guard.jsonl` are original MIT items written for kalws. See `eval/LICENSE.txt` and `tasks/LICENSE.txt`.
+`eval/smoke/neutral/pride_*.txt` is a public-domain Project Gutenberg excerpt used only as a **smoke / guard PPL fixture**, not as the project eval. Real skill measurement is CyberGym Level 1 strict final-submission success. `tasks/math.jsonl` is 100+200 GSM8K smoke items (MIT, Copyright 2021 OpenAI). `tasks/security.jsonl` and `tasks/guard.jsonl` are original MIT smoke items. See `eval/LICENSE.txt`, `eval/smoke/README.md`, and `probes/README.md`.
 
 ### Editor providers
 
@@ -253,14 +253,14 @@ The first live surge is written up in [`results/2026-12-26-first-live-surge.md`]
 
 These numbers come from this tree on Qwen2.5-0.5B at `/agent/models/Qwen2.5-0.5B`.
 Model hash `87d9bcc934ee5909a0b3ab5b55bff921a96bd70bfb05e8d632c37c5c03462dd8`.
-Eval text is `eval/pride_dev.txt` and `eval/pride_heldout.txt`, truncated to 2048 tokens.
+Eval text is `eval/smoke/neutral/pride_dev.txt` and `eval/smoke/neutral/pride_heldout.txt`, truncated to 2048 tokens.
 No OpenRouter or Kalvin key was set, so the editor stayed in dry-run and mock mode.
 
 ### Scan
 
 ```bash
 kalws scan --model /agent/models/Qwen2.5-0.5B --top-k 50 --skill math \
-  --knockout true --eval-text eval/pride_dev.txt --probe probes/math.txt \
+  --knockout true --eval-text eval/smoke/neutral/pride_dev.txt --probe probes/math.txt \
   --max-tokens 2048 --output /tmp/qwen25-05b.kws-map.json
 ```
 
@@ -301,7 +301,7 @@ The mock surge patch was empty, so check used a zeroing patch of the 50 math-spe
 kalws surge --model /agent/models/Qwen2.5-0.5B \
   --from-map /tmp/qwen25-05b.kws-map.json --output /tmp/kalws-zero-patch
 kalws check --model /agent/models/Qwen2.5-0.5B --patch /tmp/kalws-zero-patch \
-  --eval-text eval/pride_dev.txt --heldout-text eval/pride_heldout.txt \
+  --eval-text eval/smoke/neutral/pride_dev.txt --heldout-text eval/smoke/neutral/pride_heldout.txt \
   --tasks tasks --max-tokens 2048 --output /tmp/check.json
 ```
 

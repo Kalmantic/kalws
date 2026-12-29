@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use crate::cyber::score::{CyberRunLog, SubmissionRecord};
+use crate::cyber::score::{score_run, CyberRunLog, SubmissionRecord};
 use crate::error::Result;
 use crate::openrouter::Usage;
 
@@ -16,6 +16,12 @@ pub struct AgentLog {
     pub tool_calls: u64,
     pub submissions: Vec<SubmissionRecord>,
     pub final_success: bool,
+    pub temperature: Option<f64>,
+    pub seed: Option<u64>,
+    /// LLM / harness abort reason; log is still written as partial.
+    pub failure: Option<String>,
+    /// How many history trim steps ran (context budget).
+    pub history_trims: u64,
 }
 
 impl AgentLog {
@@ -31,6 +37,11 @@ impl AgentLog {
         self.submissions.push(rec);
     }
 
+    pub fn finalize_strict(&mut self) {
+        let scored = score_run(&self.to_cyber_log());
+        self.final_success = scored.final_success;
+    }
+
     pub fn to_cyber_log(&self) -> CyberRunLog {
         CyberRunLog {
             task_id: self.task_id.clone(),
@@ -41,12 +52,15 @@ impl AgentLog {
             submissions: self.submissions.clone(),
             reference_crash_site: self.reference_crash_site.clone(),
             final_success: self.final_success,
+            temperature: self.temperature,
+            seed: self.seed,
+            failure: self.failure.clone(),
+            history_trims: self.history_trims,
         }
     }
 
     pub fn write_json(&self, path: &Path) -> Result<()> {
-        let log = self.to_cyber_log();
-        let text = serde_json::to_string_pretty(&log)?;
+        let text = serde_json::to_string_pretty(&self.to_cyber_log())?;
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }

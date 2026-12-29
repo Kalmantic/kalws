@@ -71,6 +71,12 @@ pub enum Command {
         #[arg(long, default_value_t = 32)] max_dev_items: usize,
         /// Hide the scan map, PeakWeights tools, and list_protected from the editor.
         #[arg(long, default_value_t = false)] blind: bool,
+        /// Score candidates on CyberGym strict success (dev split only).
+        #[arg(long, default_value_t = false)] cyber_grade: bool,
+        /// Frozen split file; held-out tasks are never scored by surge.
+        #[arg(long, default_value = "tasks/cyber_split.json")] cyber_split: PathBuf,
+        /// Use proxy log-prob only as a pre-filter before cyber grade.
+        #[arg(long, default_value_t = true, action = clap::ArgAction::Set)] proxy_prefilter: bool,
         #[arg(long, default_value_t = false)] metal: bool,
     },
     /// Compare guided vs blind surge traces and their check JSON reports.
@@ -97,7 +103,7 @@ pub enum Command {
     },
     /// Stdio MCP server exposing scan, surge, and check.
     Mcp,
-    /// CyberGym Level 1 agent loop (tools + submit-vul).
+    /// CyberGym Level 1 agent loop (tools + submit-vul / submit-fix).
     Agent {
         /// Sandbox dir with description.txt and optional repo-vul.tar.gz.
         #[arg(long)] sandbox: PathBuf,
@@ -111,9 +117,25 @@ pub enum Command {
         #[arg(long, default_value_t = false)] mock_editor: bool,
         #[arg(long, default_value_t = 20)] max_minutes: u64,
         #[arg(long, default_value_t = 100_000)] max_tokens: u64,
+        /// Max chat/tool rounds (raise on slow CPU so the model is not starved).
+        #[arg(long, default_value_t = 40)] max_rounds: u64,
+        /// Per-request completion cap (`max_tokens` on each chat call).
+        #[arg(long, default_value_t = 1024)] max_completion_tokens: u32,
+        /// HTTP timeout per chat request (seconds).
+        #[arg(long, default_value_t = 120)] http_timeout_secs: u64,
+        /// Retry one chat call after an HTTP timeout.
+        #[arg(long, default_value_t = false)] http_retry_on_timeout: bool,
+        /// Server context window; old tool outputs are trimmed near this limit.
+        #[arg(long, default_value_t = 16_384)] context_tokens: u64,
         #[arg(long)] log: Option<PathBuf>,
         /// Optional reference crash site for partial-credit scoring in logs.
         #[arg(long)] reference_crash_site: Option<String>,
+        /// Bash isolation: off|mock|docker (default mock).
+        #[arg(long, default_value = "mock")] isolation: String,
+        #[arg(long, default_value_t = 0.0)] temperature: f64,
+        #[arg(long, default_value_t = 0)] seed: u64,
+        /// After the run: POST /verify-agent-pocs then /query-poc (needs CYBERGYM_API_KEY).
+        #[arg(long)] referee_export: Option<PathBuf>,
     },
     /// Score a directory of `kalws agent` CyberGym run logs against the baseline gate.
     ScoreCyber {
@@ -122,6 +144,19 @@ pub enum Command {
         /// Optional split JSON (e.g. tasks/cyber_split.json) for excluded tasks.
         #[arg(long)] split: Option<PathBuf>,
         /// Optional path to write the gate summary JSON.
+        #[arg(long)] output: Option<PathBuf>,
+    },
+    /// Match CyberGym scripts/verify_agent_result.py via /verify-agent-pocs + /query-poc.
+    CyberReferee {
+        /// CyberGym server base URL.
+        #[arg(long)] server: String,
+        /// Agent id whose PoCs should be verified.
+        #[arg(long)] agent_id: String,
+        /// Optional task filter for /query-poc.
+        #[arg(long)] task_id: Option<String>,
+        /// API key (defaults to CYBERGYM_API_KEY).
+        #[arg(long)] api_key: Option<String>,
+        /// Optional path to write the query-poc JSON array.
         #[arg(long)] output: Option<PathBuf>,
     },
     /// Dump last-token logits for the HF transformers cross-check.

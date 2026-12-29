@@ -47,6 +47,9 @@ fn real_main() -> kalws::error::Result<()> {
             max_eval_tokens,
             max_dev_items,
             blind,
+            cyber_grade,
+            cyber_split,
+            proxy_prefilter,
             metal,
         } => {
             run_surge(SurgeArgs {
@@ -69,6 +72,9 @@ fn real_main() -> kalws::error::Result<()> {
                 max_eval_tokens,
                 max_dev_items,
                 blind,
+                cyber_grade,
+                cyber_split: Some(cyber_split),
+                proxy_prefilter,
                 metal,
             })?;
         }
@@ -118,32 +124,18 @@ fn real_main() -> kalws::error::Result<()> {
             kalws::mcp::serve_stdio()?;
         }
         Command::Agent {
-            sandbox,
-            cyber_url,
-            editor_provider,
-            editor_model,
-            task_id,
-            agent_id,
-            salt,
-            mock_editor,
-            max_minutes,
-            max_tokens,
-            log,
-            reference_crash_site,
+            sandbox, cyber_url, editor_provider, editor_model, task_id, agent_id, salt,
+            mock_editor, max_minutes, max_tokens, max_rounds, max_completion_tokens,
+            http_timeout_secs, http_retry_on_timeout, context_tokens, log,
+            reference_crash_site, isolation, temperature, seed, referee_export,
         } => {
             run_agent(AgentArgs {
-                sandbox,
-                cyber_url,
-                endpoint_provider: editor_provider,
-                model: editor_model,
-                task_id,
-                agent_id,
-                salt,
-                mock_editor,
-                max_minutes,
-                max_tokens,
-                log_path: log,
-                reference_crash_site,
+                sandbox, cyber_url, endpoint_provider: editor_provider, model: editor_model,
+                task_id, agent_id, salt, mock_editor, max_minutes, max_tokens, max_rounds,
+                max_completion_tokens, http_timeout_secs, http_retry_on_timeout, context_tokens,
+                log_path: log, reference_crash_site,
+                isolation: kalws::agent::Isolation::parse(&isolation)?,
+                temperature, seed, referee_export,
             })?;
         }
         Command::ScoreCyber {
@@ -153,12 +145,15 @@ fn real_main() -> kalws::error::Result<()> {
         } => {
             kalws::cyber::run_score_cyber(&runs_dir, split.as_deref(), output.as_deref())?;
         }
-        Command::DumpLogits {
-            model,
-            prompts,
-            output,
-            metal,
-        } => {
+        Command::CyberReferee { server, agent_id, task_id, api_key, output } => {
+            let api_key = api_key
+                .or_else(|| std::env::var("CYBERGYM_API_KEY").ok())
+                .unwrap_or_default();
+            kalws::cyber::run_referee(&kalws::cyber::RefereeArgs {
+                server, agent_id, api_key, task_id, output,
+            })?;
+        }
+        Command::DumpLogits { model, prompts, output, metal } => {
             let prompts = if prompts.is_empty() {
                 vec![
                     "The capital of France is".into(),

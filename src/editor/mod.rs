@@ -6,15 +6,51 @@
 //! That MCP URL is not a chat endpoint. The Kalvin provider therefore reads the
 //! gateway base URL from `KALVIN_BASE_URL` and the caller key from `KALVIN_API_KEY`.
 
-use serde_json::{json, Value};
+mod chat;
+
+use serde_json::Value;
 
 use crate::error::{KalwsError, Result};
+
+pub use chat::{build_chat_body, is_http_timeout};
+
+/// Sampling / budget settings sent on every chat call.
+#[derive(Debug, Clone)]
+pub struct ChatOpts {
+    pub temperature: f64,
+    pub seed: Option<u64>,
+    /// Per-request completion cap (`max_tokens` in the JSON body).
+    pub max_completion_tokens: u32,
+    /// Whole-request HTTP timeout in seconds.
+    pub http_timeout_secs: u64,
+    /// Retry the request once after an HTTP timeout.
+    pub retry_on_timeout: bool,
+}
+
+impl Default for ChatOpts {
+    fn default() -> Self {
+        Self {
+            temperature: 0.0,
+            seed: Some(0),
+            max_completion_tokens: 1024,
+            http_timeout_secs: 120,
+            retry_on_timeout: false,
+        }
+    }
+}
+
 /// One chat-completions editor.
 pub trait EditorProvider {
     fn name(&self) -> &'static str;
     /// True when a live call can be made.
     fn ready(&self) -> bool;
-    fn chat(&self, model: &str, messages: &[Value], tools: &Value) -> Result<Value>;
+    fn chat(
+        &self,
+        model: &str,
+        messages: &[Value],
+        tools: &Value,
+        opts: &ChatOpts,
+    ) -> Result<Value>;
 }
 
 /// OpenRouter editor. Key comes from `OPENROUTER_API_KEY`.
@@ -39,17 +75,24 @@ impl EditorProvider for OpenRouterEditor {
         self.key.is_some()
     }
 
-    fn chat(&self, model: &str, messages: &[Value], tools: &Value) -> Result<Value> {
+    fn chat(
+        &self,
+        model: &str,
+        messages: &[Value],
+        tools: &Value,
+        opts: &ChatOpts,
+    ) -> Result<Value> {
         let key = self
             .key
             .as_deref()
             .ok_or_else(|| KalwsError::msg("OPENROUTER_API_KEY is not set"))?;
-        post_chat(
+        chat::post_chat(
             "https://openrouter.ai/api/v1/chat/completions",
             key,
             model,
             messages,
             tools,
+            opts,
             true,
         )
     }
@@ -90,13 +133,19 @@ impl EditorProvider for KalvinEditor {
         self.key.is_some() && self.base_url.is_some()
     }
 
-    fn chat(&self, model: &str, messages: &[Value], tools: &Value) -> Result<Value> {
+    fn chat(
+        &self,
+        model: &str,
+        messages: &[Value],
+        tools: &Value,
+        opts: &ChatOpts,
+    ) -> Result<Value> {
         let key = self
             .key
             .as_deref()
             .ok_or_else(|| KalwsError::msg("KALVIN_API_KEY is not set"))?;
         let url = self.chat_url()?;
-        post_chat(&url, key, model, messages, tools, false)
+        chat::post_chat(&url, key, model, messages, tools, opts, false)
     }
 }
 
@@ -121,34 +170,6 @@ pub fn chat_completions_url(base: &str) -> String {
     } else {
         format!("{base}/v1/chat/completions")
     }
-}
-
-fn post_chat(
-    url: &str,
-    key: &str,
-    model: &str,
-    messages: &[Value],
-    tools: &Value,
-    openrouter_headers: bool,
-) -> Result<Value> {
-    let body = json!({
-        "model": model,
-        "messages": messages,
-        "tools": tools,
-    });
-    let mut req = ureq::post(url)
-        .set("Authorization", &format!("Bearer {key}"))
-        .set("Content-Type", "application/json");
-    if openrouter_headers {
-        req = req
-            .set("HTTP-Referer", "https://github.com/Kalmantic/kalws")
-            .set("X-Title", "kalws");
-    }
-    let resp = req
-        .send_json(body)
-        .map_err(|e| KalwsError::msg(format!("editor HTTP: {e}")))?;
-    resp.into_json()
-        .map_err(|e| KalwsError::msg(format!("editor JSON: {e}")))
 }
 
 fn env_nonempty(name: &str) -> Option<String> {

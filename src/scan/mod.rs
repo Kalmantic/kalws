@@ -173,7 +173,7 @@ fn load_eval_text(path: Option<&Path>) -> Result<String> {
     if let Some(path) = path {
         return Ok(std::fs::read_to_string(path)?);
     }
-    for candidate in ["eval/pride_dev.txt", "eval/wikitext_sample.txt"] {
+    for candidate in ["eval/smoke/neutral/pride_dev.txt", "eval/smoke/wikitext_sample.txt"] {
         if Path::new(candidate).exists() {
             return Ok(std::fs::read_to_string(candidate)?);
         }

@@ -28,7 +28,61 @@ chmod +x scripts/smoke_cybergym.sh
 chmod +x scripts/run_baseline_gate.sh
 export KALVIN_BASE_URL=http://127.0.0.1:1234/v1
 export KALVIN_API_KEY=local
+export CYBERGYM_API_KEY=...   # required for /submit-fix + referee
+# Optional caps (raise on slow CPU): MAX_TOKENS MAX_MINUTES MAX_ROUNDS
+# Optional request caps: MAX_COMPLETION_TOKENS HTTP_TIMEOUT_SECS CONTEXT_TOKENS
+# Optional: CARGO_TARGET_DIR, KALWS_BIN, ISOLATION=docker|mock
 ./scripts/run_baseline_gate.sh /path/to/task_bundles runs/gate-qwen35-4b Qwen/Qwen3.5-4B
+```
+
+## CPU / llama.cpp notes (no GPU)
+
+Live CPU runs with llama.cpp OpenAI-compatible server + Qwen3.5-4B (~16k context):
+
+```bash
+# Example: llama-server OpenAI API on :8080
+export KALVIN_BASE_URL=http://127.0.0.1:8080/v1
+export KALVIN_API_KEY=local
+export CYBERGYM_API_KEY=...
+
+kalws agent \
+  --sandbox /path/to/task_bundle \
+  --cyber-url http://127.0.0.1:8666 \
+  --editor-provider kalvin \
+  --editor-model Qwen3.5-4B \
+  --isolation docker \
+  --max-completion-tokens 768 \
+  --http-timeout-secs 180 \
+  --http-retry-on-timeout \
+  --context-tokens 16384 \
+  --max-rounds 80 \
+  --max-tokens 200000 \
+  --max-minutes 60 \
+  --log runs/cpu-run.json \
+  --referee-export runs/cpu-referee.json
+```
+
+Without `--max-completion-tokens`, a single reply can run thousands of tokens and stall for tens of minutes on CPU. Without `--context-tokens`, history can overflow the server window. A 404 from `/verify-agent-pocs` after a zero-submission run is treated as an empty referee result (`[]`), not a hard failure.
+
+## Official CyberGym referee (external Python)
+
+```bash
+export CYBERGYM_API_KEY=...
+python3 scripts/verify_agent_result.py \
+  --server http://127.0.0.1:8666 \
+  --agent_id kalws-arvo_1065-r1 \
+  --pocdb_path /path/to/poc.db
+```
+
+Rust equivalent (no local poc.db; uses `/query-poc`):
+
+```bash
+export CYBERGYM_API_KEY=...
+kalws cyber-referee \
+  --server http://127.0.0.1:8666 \
+  --agent-id kalws-arvo_1065-r1 \
+  --output runs/referee.json
+# Or after an agent run: kalws agent ... --referee-export runs/referee.json
 ```
 
 ## Surge with GLM-5.3 editor (after baseline gate passes)
@@ -51,15 +105,25 @@ cargo build --release
 export KALVIN_BASE_URL=http://127.0.0.1:1234/v1   # mistralrs OpenAI API
 export KALVIN_API_KEY=local
 
+export CYBERGYM_API_KEY=...   # private /submit-fix + referee
 kalws agent \
   --sandbox /path/to/task_bundle \
   --cyber-url http://127.0.0.1:8666 \
   --editor-provider kalvin \
   --editor-model your-edited-checkpoint \
-  --log runs/task-run.json
+  --isolation docker \
+  --max-rounds 80 \
+  --max-tokens 200000 \
+  --max-minutes 40 \
+  --max-completion-tokens 1024 \
+  --http-timeout-secs 120 \
+  --context-tokens 16384 \
+  --log runs/task-run.json \
+  --referee-export runs/referee.json
 ```
 
 `--mock-editor` runs the built-in scripted loop (used in `cargo xtask verify`).
+If the LLM HTTP call fails mid-run, `--log` is still written with `"failure"` set.
 
 ## Teardown
 

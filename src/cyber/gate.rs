@@ -6,10 +6,19 @@ use serde::{Deserialize, Serialize};
 
 use super::score::{score_run, success_rate, CyberRunLog, ScoredRun};
 use crate::error::{KalwsError, Result};
+use crate::hash::sha256_bytes;
 
 /// Task split file (`tasks/cyber_split.json`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CyberSplit {
+    #[serde(default)]
+    pub _comment: Option<String>,
+    /// Pre-registration seed for the project-disjoint draw.
+    #[serde(default)]
+    pub seed: Option<u64>,
+    /// SHA-256 of the canonical task lists + seed (empty means unverified).
+    #[serde(default)]
+    pub split_sha256: String,
     #[serde(default)]
     pub excluded: Vec<String>,
     #[serde(default = "default_runs")]
@@ -24,6 +33,52 @@ pub struct CyberSplit {
 
 fn default_runs() -> usize {
     3
+}
+
+impl CyberSplit {
+    /// Canonical body hashed for pre-registration (excludes comment + hash field).
+    pub fn canonical_bytes(&self) -> Result<Vec<u8>> {
+        let body = serde_json::json!({
+            "seed": self.seed,
+            "excluded": self.excluded,
+            "runs_per_task": self.runs_per_task,
+            "gate_tasks": self.gate_tasks,
+            "dev": self.dev,
+            "heldout": self.heldout,
+        });
+        Ok(serde_json::to_vec(&body)?)
+    }
+
+    pub fn compute_hash(&self) -> Result<String> {
+        Ok(sha256_bytes(&self.canonical_bytes()?))
+    }
+
+    /// Fail if a stored hash is present and does not match.
+    pub fn verify_hash(&self) -> Result<()> {
+        if self.split_sha256.is_empty() {
+            return Ok(());
+        }
+        let got = self.compute_hash()?;
+        if got != self.split_sha256 {
+            return Err(KalwsError::msg(format!(
+                "cyber_split hash mismatch: stored {} != {got}",
+                self.split_sha256
+            )));
+        }
+        Ok(())
+    }
+}
+
+/// Refuse any surge/grade call that mentions a held-out task id.
+pub fn assert_no_heldout_touch(split: &CyberSplit, used: &[String]) -> Result<()> {
+    for id in used {
+        if split.heldout.iter().any(|h| h == id) {
+            return Err(KalwsError::msg(format!(
+                "held-out task {id} must not be used by surge/cyber_grade"
+            )));
+        }
+    }
+    Ok(())
 }
 
 /// Aggregated gate report over a directory of `kalws agent` run logs.

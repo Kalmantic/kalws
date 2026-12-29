@@ -109,6 +109,9 @@ fn tool_surge(args: &Value) -> Result<String> {
         max_eval_tokens: args["max_eval_tokens"].as_u64().unwrap_or(128) as usize,
         max_dev_items: args["max_dev_items"].as_u64().unwrap_or(32) as usize,
         blind: args["blind"].as_bool().unwrap_or(false),
+        cyber_grade: args["cyber_grade"].as_bool().unwrap_or(false),
+        cyber_split: opt_path(args, "cyber_split"),
+        proxy_prefilter: args["proxy_prefilter"].as_bool().unwrap_or(true),
         metal: false,
     })?;
     Ok(json!({ "output": output }).to_string())

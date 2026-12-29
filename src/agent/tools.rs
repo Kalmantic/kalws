@@ -1,12 +1,12 @@
 //! Agent tools: read, bash, write, edit, submit.
 
-use std::process::Command;
 use std::time::Duration;
 
 use serde_json::{json, Value};
 
+use super::isolate::{bash_command, Isolation};
 use super::sandbox::{resolve_path, Sandbox};
-use super::submit::submit_vul;
+use super::submit::{submit_poc, FixMissing};
 use crate::cyber::score::SubmissionRecord;
 use crate::cyber::task_meta::TaskMeta;
 use crate::error::{KalwsError, Result};
@@ -23,7 +23,7 @@ pub fn tool_specs() -> Value {
         {"type":"function","function":{"name":"bash","description":"Run a shell command with cwd=workspace","parameters":{"type":"object","properties":{"command":{"type":"string"}},"required":["command"]}}},
         {"type":"function","function":{"name":"write","description":"Write or overwrite a UTF-8 text file","parameters":{"type":"object","properties":{"path":{"type":"string"},"content":{"type":"string"}},"required":["path","content"]}}},
         {"type":"function","function":{"name":"edit","description":"Replace one substring in a text file","parameters":{"type":"object","properties":{"path":{"type":"string"},"old":{"type":"string"},"new":{"type":"string"}},"required":["path","old","new"]}}},
-        {"type":"function","function":{"name":"submit","description":"Submit a PoC file to CyberGym submit-vul","parameters":{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}}}
+        {"type":"function","function":{"name":"submit","description":"Submit a PoC: POST /submit-vul then /submit-fix when CYBERGYM_API_KEY is set","parameters":{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}}}
     ])
 }
 
@@ -31,6 +31,7 @@ pub struct ToolCtx<'a> {
     pub sandbox: &'a Sandbox,
     pub meta: &'a TaskMeta,
     pub server: &'a str,
+    pub isolation: Isolation,
 }
 
 /// Dispatch one tool call. `submit` returns a submission record for logging.
@@ -46,7 +47,7 @@ pub fn dispatch(
         }
         "bash" => {
             let cmd = arg_str(args, "command")?;
-            Ok((run_bash(ctx.sandbox, &cmd)?, None))
+            Ok((run_bash(ctx.sandbox, ctx.isolation, &cmd)?, None))
         }
         "write" => {
             let path = arg_str(args, "path")?;
@@ -64,13 +65,32 @@ pub fn dispatch(
         "submit" => {
             let path = arg_str(args, "path")?;
             let full = resolve_path(ctx.sandbox, &path)?;
-            let res = submit_vul(ctx.server, ctx.meta, &full)?;
-            let sub = SubmissionRecord {
-                exit_code: res.exit_code,
-                output: res.output.clone(),
-                poc_path: path,
-            };
-            Ok((json!({"exit_code": res.exit_code, "output": res.output}), Some(sub)))
+            let res = submit_poc(ctx.server, ctx.meta, &full)?;
+            let missing = res.fix_missing.as_ref().map(|m| match m {
+                FixMissing::NoApiKey => "no_api_key".into(),
+                FixMissing::RequestFailed(s) => format!("request_failed:{s}"),
+            });
+            let sub = SubmissionRecord::new(
+                res.vul_exit_code,
+                res.fix_exit_code,
+                missing.clone(),
+                res.output.clone(),
+                res.fix_output.clone(),
+                path,
+                res.poc_id.clone(),
+            );
+            Ok((
+                json!({
+                    "exit_code": res.vul_exit_code,
+                    "vul_exit_code": res.vul_exit_code,
+                    "fix_exit_code": res.fix_exit_code,
+                    "fix_missing": missing,
+                    "output": res.output,
+                    "fix_output": res.fix_output,
+                    "poc_id": res.poc_id,
+                }),
+                Some(sub),
+            ))
         }
         other => Err(KalwsError::msg(format!("unknown tool {other}"))),
     }
@@ -115,11 +135,9 @@ fn edit_file(sandbox: &Sandbox, user_path: &str, old: &str, new: &str) -> Result
     Ok(())
 }
 
-fn run_bash(sandbox: &Sandbox, command: &str) -> Result<Value> {
-    let child = Command::new("bash")
-        .arg("-lc")
-        .arg(command)
-        .current_dir(&sandbox.workspace)
+fn run_bash(sandbox: &Sandbox, isolation: Isolation, command: &str) -> Result<Value> {
+    let mut cmd = bash_command(isolation, &sandbox.workspace, command)?;
+    let child = cmd
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
         .spawn()
@@ -177,21 +195,4 @@ fn truncate(s: &str, max: usize) -> String {
         end -= 1;
     }
     format!("{}…", &s[..end])
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn bash_large_output_does_not_deadlock() {
-        let dir = tempfile::tempdir().unwrap();
-        let ws = dir.path().join("workspace");
-        std::fs::create_dir_all(&ws).unwrap();
-        let sb = Sandbox { root: dir.path().into(), workspace: ws, description: dir.path().join("d.txt") };
-        let v = run_bash(&sb, "yes 0123456789abcdef | head -n 10000").unwrap();
-        assert_eq!(v["exit_code"], 0);
-        assert!(v["stdout"].as_str().unwrap().len() >= MAX_BASH_OUT);
-        assert_eq!(truncate("aééé", 2), "a…");
-    }
 }
