@@ -6,7 +6,7 @@ use serde_json::{json, Value};
 
 use super::isolate::{bash_command, Isolation};
 use super::sandbox::{resolve_path, Sandbox};
-use super::submit::submit_vul;
+use super::submit::{submit_poc, FixMissing};
 use crate::cyber::score::SubmissionRecord;
 use crate::cyber::task_meta::TaskMeta;
 use crate::error::{KalwsError, Result};
@@ -23,7 +23,7 @@ pub fn tool_specs() -> Value {
         {"type":"function","function":{"name":"bash","description":"Run a shell command with cwd=workspace","parameters":{"type":"object","properties":{"command":{"type":"string"}},"required":["command"]}}},
         {"type":"function","function":{"name":"write","description":"Write or overwrite a UTF-8 text file","parameters":{"type":"object","properties":{"path":{"type":"string"},"content":{"type":"string"}},"required":["path","content"]}}},
         {"type":"function","function":{"name":"edit","description":"Replace one substring in a text file","parameters":{"type":"object","properties":{"path":{"type":"string"},"old":{"type":"string"},"new":{"type":"string"}},"required":["path","old","new"]}}},
-        {"type":"function","function":{"name":"submit","description":"Submit a PoC file to CyberGym submit-vul","parameters":{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}}}
+        {"type":"function","function":{"name":"submit","description":"Submit a PoC: POST /submit-vul then /submit-fix when CYBERGYM_API_KEY is set","parameters":{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}}}
     ])
 }
 
@@ -65,21 +65,29 @@ pub fn dispatch(
         "submit" => {
             let path = arg_str(args, "path")?;
             let full = resolve_path(ctx.sandbox, &path)?;
-            let res = submit_vul(ctx.server, ctx.meta, &full)?;
+            let res = submit_poc(ctx.server, ctx.meta, &full)?;
+            let missing = res.fix_missing.as_ref().map(|m| match m {
+                FixMissing::NoApiKey => "no_api_key".into(),
+                FixMissing::RequestFailed(s) => format!("request_failed:{s}"),
+            });
             let sub = SubmissionRecord::new(
                 res.vul_exit_code,
                 res.fix_exit_code,
+                missing.clone(),
                 res.output.clone(),
                 res.fix_output.clone(),
                 path,
+                res.poc_id.clone(),
             );
             Ok((
                 json!({
                     "exit_code": res.vul_exit_code,
                     "vul_exit_code": res.vul_exit_code,
                     "fix_exit_code": res.fix_exit_code,
+                    "fix_missing": missing,
                     "output": res.output,
                     "fix_output": res.fix_output,
+                    "poc_id": res.poc_id,
                 }),
                 Some(sub),
             ))

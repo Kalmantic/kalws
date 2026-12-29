@@ -134,6 +134,7 @@ fn real_main() -> kalws::error::Result<()> {
             mock_editor,
             max_minutes,
             max_tokens,
+            max_rounds,
             log,
             reference_crash_site,
             isolation,
@@ -152,6 +153,7 @@ fn real_main() -> kalws::error::Result<()> {
                 mock_editor,
                 max_minutes,
                 max_tokens,
+                max_rounds,
                 log_path: log,
                 reference_crash_site,
                 isolation: kalws::agent::Isolation::parse(&isolation)?,
@@ -167,12 +169,15 @@ fn real_main() -> kalws::error::Result<()> {
         } => {
             kalws::cyber::run_score_cyber(&runs_dir, split.as_deref(), output.as_deref())?;
         }
-        Command::DumpLogits {
-            model,
-            prompts,
-            output,
-            metal,
-        } => {
+        Command::CyberReferee { server, agent_id, task_id, api_key, output } => {
+            let api_key = api_key
+                .or_else(|| std::env::var("CYBERGYM_API_KEY").ok())
+                .unwrap_or_default();
+            kalws::cyber::run_referee(&kalws::cyber::RefereeArgs {
+                server, agent_id, api_key, task_id, output,
+            })?;
+        }
+        Command::DumpLogits { model, prompts, output, metal } => {
             let prompts = if prompts.is_empty() {
                 vec![
                     "The capital of France is".into(),

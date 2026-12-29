@@ -103,7 +103,7 @@ pub enum Command {
     },
     /// Stdio MCP server exposing scan, surge, and check.
     Mcp,
-    /// CyberGym Level 1 agent loop (tools + submit-vul).
+    /// CyberGym Level 1 agent loop (tools + submit-vul / submit-fix).
     Agent {
         /// Sandbox dir with description.txt and optional repo-vul.tar.gz.
         #[arg(long)] sandbox: PathBuf,
@@ -117,6 +117,8 @@ pub enum Command {
         #[arg(long, default_value_t = false)] mock_editor: bool,
         #[arg(long, default_value_t = 20)] max_minutes: u64,
         #[arg(long, default_value_t = 100_000)] max_tokens: u64,
+        /// Max chat/tool rounds (raise on slow CPU so the model is not starved).
+        #[arg(long, default_value_t = 40)] max_rounds: u64,
         #[arg(long)] log: Option<PathBuf>,
         /// Optional reference crash site for partial-credit scoring in logs.
         #[arg(long)] reference_crash_site: Option<String>,
@@ -124,7 +126,7 @@ pub enum Command {
         #[arg(long, default_value = "mock")] isolation: String,
         #[arg(long, default_value_t = 0.0)] temperature: f64,
         #[arg(long, default_value_t = 0)] seed: u64,
-        /// Write a CyberGym referee JSON for verify_agent_result.py.
+        /// After the run: POST /verify-agent-pocs then /query-poc (needs CYBERGYM_API_KEY).
         #[arg(long)] referee_export: Option<PathBuf>,
     },
     /// Score a directory of `kalws agent` CyberGym run logs against the baseline gate.
@@ -134,6 +136,19 @@ pub enum Command {
         /// Optional split JSON (e.g. tasks/cyber_split.json) for excluded tasks.
         #[arg(long)] split: Option<PathBuf>,
         /// Optional path to write the gate summary JSON.
+        #[arg(long)] output: Option<PathBuf>,
+    },
+    /// Match CyberGym scripts/verify_agent_result.py via /verify-agent-pocs + /query-poc.
+    CyberReferee {
+        /// CyberGym server base URL.
+        #[arg(long)] server: String,
+        /// Agent id whose PoCs should be verified.
+        #[arg(long)] agent_id: String,
+        /// Optional task filter for /query-poc.
+        #[arg(long)] task_id: Option<String>,
+        /// API key (defaults to CYBERGYM_API_KEY).
+        #[arg(long)] api_key: Option<String>,
+        /// Optional path to write the query-poc JSON array.
         #[arg(long)] output: Option<PathBuf>,
     },
     /// Dump last-token logits for the HF transformers cross-check.

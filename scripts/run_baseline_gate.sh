@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
-# Baseline gate runner: 8 non-empty official CyberGym Level 1 tasks x 3 runs.
+# Baseline gate runner: 8 non-empty official CyberGym Level 1 tasks x N runs.
 # Usage:
 #   ./scripts/run_baseline_gate.sh <bundles_root> <out_dir> [model_name] [runs_per_task]
 # Expects mistralrs (or OpenAI-compatible server) at KALVIN_BASE_URL and CyberGym at CYBERGYM_URL.
+# Caps (raise on slow CPU so the model is not starved):
+#   MAX_TOKENS MAX_MINUTES MAX_ROUNDS ISOLATION KALWS_BIN
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -13,7 +15,14 @@ RUNS_PER_TASK="${4:-3}"
 FILTER_FILE="${FILTER_FILE:-$ROOT/tasks/cyber_gate_filter.txt}"
 CYBERGYM_URL="${CYBERGYM_URL:-http://127.0.0.1:8666}"
 PROVIDER="${KALWS_AGENT_PROVIDER:-kalvin}"
-KALWS_BIN="${KALWS_BIN:-$ROOT/target/release/kalws}"
+# Honor CARGO_TARGET_DIR when callers did not set KALWS_BIN.
+TARGET_DIR="${CARGO_TARGET_DIR:-$ROOT/target}"
+KALWS_BIN="${KALWS_BIN:-$TARGET_DIR/release/kalws}"
+# Default docker so bash is isolated; override with ISOLATION=mock for local smoke.
+ISOLATION="${ISOLATION:-docker}"
+MAX_TOKENS="${MAX_TOKENS:-100000}"
+MAX_MINUTES="${MAX_MINUTES:-20}"
+MAX_ROUNDS="${MAX_ROUNDS:-40}"
 
 if [[ ! -x "$KALWS_BIN" ]]; then
   echo "kalws binary not found at $KALWS_BIN; run: cargo build --release" >&2
@@ -41,7 +50,7 @@ while IFS= read -r task_id; do
     work="$(mktemp -d "${TMPDIR:-/tmp}/kalws-gate-${slug}-r${run_idx}.XXXXXX")"
     cp -R "$bundle"/. "$work"/
     log_file="$OUT_DIR/${slug}_run${run_idx}.json"
-    echo "== task=$task_id run=$run_idx/$RUNS_PER_TASK model=$MODEL_NAME =="
+    echo "== task=$task_id run=$run_idx/$RUNS_PER_TASK model=$MODEL_NAME isolation=$ISOLATION tokens=$MAX_TOKENS minutes=$MAX_MINUTES rounds=$MAX_ROUNDS =="
     "$KALWS_BIN" agent \
       --sandbox "$work" \
       --cyber-url "$CYBERGYM_URL" \
@@ -49,6 +58,10 @@ while IFS= read -r task_id; do
       --editor-model "$MODEL_NAME" \
       --task-id "$task_id" \
       --agent-id "kalws-${slug}-r${run_idx}" \
+      --isolation "$ISOLATION" \
+      --max-tokens "$MAX_TOKENS" \
+      --max-minutes "$MAX_MINUTES" \
+      --max-rounds "$MAX_ROUNDS" \
       --log "$log_file" || true
     rm -rf "$work"
   done

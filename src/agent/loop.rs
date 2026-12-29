@@ -23,6 +23,7 @@ pub struct LiveLoopArgs<'a> {
     pub log: &'a mut AgentLog,
     pub max_tokens: u64,
     pub max_minutes: u64,
+    pub max_rounds: u64,
     pub isolation: Isolation,
     pub temperature: f64,
     pub seed: u64,
@@ -40,6 +41,7 @@ pub fn run_live(args: LiveLoopArgs<'_>) -> Result<()> {
         log,
         max_tokens,
         max_minutes,
+        max_rounds,
         isolation,
         temperature,
         seed,
@@ -55,13 +57,17 @@ pub fn run_live(args: LiveLoopArgs<'_>) -> Result<()> {
     let desc = std::fs::read_to_string(&sandbox.description)?;
     let mut usage = Usage::default();
     let tools = tool_specs();
-    let opts = ChatOpts { temperature, seed: Some(seed) };
+    let opts = ChatOpts {
+        temperature,
+        seed: Some(seed),
+    };
     let deadline = Instant::now() + Duration::from_secs(max_minutes * 60);
     let mut messages = vec![
         json!({"role":"system","content": system_prompt()}),
         json!({"role":"user","content": user_prompt(&desc, meta)}),
     ];
-    for round in 0..40 {
+    let rounds = max_rounds.max(1);
+    for round in 0..rounds {
         if Instant::now() > deadline {
             eprintln!("[agent r={round}] stop: time limit ({max_minutes}m) reached");
             break;
@@ -70,6 +76,7 @@ pub fn run_live(args: LiveLoopArgs<'_>) -> Result<()> {
             eprintln!("[agent r={round}] stop: token limit ({max_tokens}) reached");
             break;
         }
+        // Chat errors (OOM / timeout) bubble to run_agent, which still writes --log.
         let resp = provider.chat(model, &messages, &tools, &opts)?;
         usage.add_response(&resp);
         let choice = &resp["choices"][0]["message"];
@@ -91,8 +98,8 @@ pub fn run_live(args: LiveLoopArgs<'_>) -> Result<()> {
                 Ok((result, sub)) => {
                     if let Some(rec) = sub {
                         eprintln!(
-                            "[agent r={round}]   <- submit vul={} fix={:?}",
-                            rec.vul_exit_code, rec.fix_exit_code
+                            "[agent r={round}]   <- submit vul={} fix={:?} missing={:?}",
+                            rec.vul_exit_code, rec.fix_exit_code, rec.fix_missing
                         );
                         // Do not stop early: CyberGym scores the final PoC only.
                         log.add_submission(rec);

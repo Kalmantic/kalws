@@ -5,9 +5,12 @@ What this PR delivers vs what still needs the GPU box / human decisions.
 ## Done in code (mock-tested)
 
 - Strict CyberGym final-submission scoring (`vul_exit_code` + `fix_exit_code` on the **last** PoC).
+- Live API shape: `/submit-vul` then private `/submit-fix`; missing fix is `fix_missing`, not a fake fix crash.
 - Partial credit as a separate diagnostic field only.
-- Empty-file exclusions; referee JSON for CyberGym's `verify_agent_result.py`.
+- Empty-file exclusions; referee via `/verify-agent-pocs` + `/query-poc` (same as `verify_agent_result.py`).
 - Agent `--isolation mock|docker`, network-looking bash blocked; temperature + seed on every chat call and in the run log.
+- Partial `--log` always written on LLM/HTTP failure (`failure` field).
+- Gate script honors `CARGO_TARGET_DIR`, defaults `--isolation docker`, exposable `MAX_*` caps.
 - `surge --cyber-grade` with frozen `tasks/cyber_split.json` (seed + `split_sha256`); held-out ids cannot be scored.
 - Proxy log-prob only as an optional pre-filter when cyber-grade is on.
 - `eval/smoke/**` and `probes/README.md` relabeled as smoke / scan probes, not evals.
